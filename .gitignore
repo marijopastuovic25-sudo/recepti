@@ -1,0 +1,20 @@
+node_modules/
+.env*
+*.log
+.DS_Store
+.vscode/
+
+# Host home-directory files
+/.android/
+/.bash_logout
+/.bashrc
+/.cache/
+/.config/
+/.gemini/
+/.gitconfig
+/.gradle/
+/.local/
+/.npm/
+/.profile
+/.bun/
+/upload/

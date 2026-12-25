@@ -1,0 +1,39 @@
+{
+  "name": "Recepti — Moja kuhinjska bilježnica",
+  "short_name": "Recepti",
+  "description": "Uslikajte ručno pisane recepte iz bilježnice, pretvorite ih u topli digitalni oblik i čuvajte ih abecedno na mobitelu.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFF6E9",
+  "theme_color": "#D65230",
+  "lang": "hr",
+  "categories": ["food", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
