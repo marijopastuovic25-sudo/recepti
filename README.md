@@ -4,7 +4,7 @@
 
 # Recepti — Moja topla kuhinjska bilježnica
 
-Besplatna mobilna aplikacija (**PWA**) za slikanje ručno pisanih recepata iz papirnate bilježnice, njihovo pretvaranje u topli, čitki digitalni zapis i trajno čuvanje originalne fotografije — složeno po hrvatskoj abecedi (**A–Ž**)!
+Besplatna mobilna aplikacija (**PWA**) za **glasovno diktiranje recepata** u uredan digitalni zapis — uz mogućnost **prilaganja fotografije stranice iz papirnate bilježnice** i automatsko slaganje po hrvatskoj abecedi (**A–Ž**)!
 
 ### 🌐 Otvori aplikaciju odmah
 👉 **https://marijopastuovic25-sudo.github.io/recepti/**
@@ -18,7 +18,7 @@ Besplatna mobilna aplikacija (**PWA**) za slikanje ručno pisanih recepata iz pa
 Kopirajte tekst ispod i pošaljite ga prijateljima ili obitelji:
 
 ```text
-Bok! Evo link za mobilnu aplikaciju Recepti (kuhinjska bilježnica za slikanje ručno pisanih recepata):
+Bok! Evo link za mobilnu aplikaciju Recepti (glasovna kuhinjska bilježnica s mogućnošću prilaganja slike iz bilježnice):
 https://marijopastuovic25-sudo.github.io/recepti/
 
 Upute za instalaciju:
@@ -54,22 +54,10 @@ Nakon instalacije na ekranu će se pojaviti ikona „RE” s kuhinjskim mikserom
 
 ## ✨ Što sve aplikacija Recepti nudi?
 
-- **📷 Slikanje ručno pisanih recepata iz bilježnice** — kliknete na kameru, uslikate stranicu iz papirnate bilježnice i aplikacija automatski pretvara rukopis u uredan naslov i tekst u toplom, zabavnom fontu (*Patrick Hand* i *Fredoka*) uz pametno izjednačavanje sjene papira i popravak hrvatskih kvačica.
-- **✏️ Pregled i ručna izmjena prije spremanja** — nakon slikanja aplikacija automatski prikazuje korak za provjeru sa **velikom slikom bilježnice iznad polja za uređivanje**, alatima za **izrezivanje samo teksta**, **jači kontrast za blijedi rukopis**, **brzi unos mjera i hrvatskih slova** (`č, ć, ž, š, đ, °C, g, ml, žlica`) i opcijom povrata prethodnog teksta.
-- **🎤 Pročitaj recept glasom (glas u strukturu recepta)** — ako je rukopis nečitak, dodirnite **„Pročitaj recept glasom”**, pročitajte recept naglas (recite naziv jela, zatim *„Sastojci”*, pa *„Priprema”*) i aplikacija sama slaže uredan naslov, natuknice sastojaka i mjere (`g`, `kg`, `ml`, `dl`, `°C`).
-- **🖼️ Originalna slika uvijek ostaje spremljena** — fotografija papirnate stranice ostaje priložena uz svaki recept i može se u bilo kojem trenutku povećati na cijeli ekran (ili zakrenuti za 90° i ponovno pročitati).
-- **📂 Povuci i ispusti (*Drag & Drop*) digitalnih recepata** — jednostavno povucite postojeće recepte iz mape *My Documents* ili ih odaberite s mobitela (podržane su **slike**, **Word `.docx`**, **`.txt`**, **`.md`**, **`.html`** i **`.json`** datoteke).
-- **🔤 Abecedni popis A–Ž** — svi spremljeni recepti automatski se slažu po hrvatskoj abecedi (`A, B, C, Č, Ć, D, Đ, ...`) izravno ispod obrasca za unos, uz pretragu, filter po početnom slovu i gumb za **veća slova** dok kuhate.
+- **🎤 Glavni unos — diktiranje recepta glasom** — dodirnite veliki gumb **„Pokreni glasovni unos recepta”**, prvo recite naslov, zatim sastojke i pripremu. Aplikacija pretvara glas u uredan digitalni zapis: **podebljani naslov** na vrhu i **manji, čitki tekst** u polju ispod (uz automatske mjerne jedinice `g`, `kg`, `ml`, `dl`, `°C` i hrvatske kvačice).
+- **✏️ Slobodno uređivanje naslova i teksta** — naslov se može ručno izmijeniti, obrisati ili posebno izdiktirati putem mikrofona u samom polju, a na svakoj spremljenoj kartici možete **odmah uz početno slovo** dodirnuti naslov (ili ikonu olovke) i preimenovati ga.
+- **🛠️ Pomoćni alati za uređivanje** — brzi gumbi za `•`, `-`, `°C`, `g`, `ml`, `žlica`, `č, ć, ž, š, đ`, **„Diktiraj u tekst”**, **„Posloži u strukturu”** (`Sastojci:` i `Priprema:`), **„Popravi kvačice”** i **„Vrati prethodni tekst”**.
+- **📷 Kamera samo za prilaganje slike bilježnice** — nakon što izdiktirate i uredite recept, po želji dodajte fotografiju stranice rukopisa iz papirnate bilježnice (kamera ili galerija) kako bi ostala trajno priložena uz recept. Slika se ne pretvara u tekst.
+- **📂 Uvoz postojećih digitalnih recepata** — povucite ili odaberite datoteke iz *My Documents* ili s mobitela (`.docx`, `.txt`, `.md`, `.html`, `.json` ili fotografije).
+- **🔤 Abecedni popis A–Ž** — svi spremljeni recepti automatski se slažu po hrvatskoj abecedi uz pretragu, filter po početnom slovu, gumb **„Veća slova”**, izvoz sigurnosne kopije i dijeljenje putem WhatsAppa, Vibera i e-maila.
 - **🍳 Topao kuhinjski dizajn** — ilustrirana pozadina s kuhačama, zdjelama, ranglama, tavama, kalupima za mafine i tijesto, plus prepoznatljiva ikona sa stiliziranim kuhinjskim mikserom i slovima **RE**.
-- **💾 Sigurnosna kopija & dijeljenje** — možete jednim klikom spremiti kopiju svih recepata (`.json`), ponovno je uvesti na drugom uređaju ili poslati pojedini recept preko WhatsAppa, Vibera i e-maila.
-- **✨ Isprobaj odmah** — ako nemate bilježnicu pri ruci, gumb *„Isprobaj primjer rukopisa”* učitava pripremljenu fotografiju ručno pisanog recepta za brzu probu.
-
----
-
-## 🛠️ Lokalno pokretanje za razvoj
-
-```bash
-npm install
-npm run dev      # razvojni server
-npm run build    # gradi gotovu aplikaciju u mapu docs/
-```

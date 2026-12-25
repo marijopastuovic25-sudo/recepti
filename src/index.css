@@ -1558,6 +1558,344 @@ body {
   box-shadow: 0 0 0 3px rgba(214, 82, 48, 0.14);
 }
 
+/* =========================================================
+   v4 Voice-First Redesign: Hero Dictation, Bold Title,
+   Smaller Body Field, Inline Rename & Photo-Only Attach
+   ========================================================= */
+
+.voice-hero-panel {
+  margin-bottom: 18px;
+}
+
+.voice-hero-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: left;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  border: 2px solid rgba(255, 236, 214, 0.52);
+  background: linear-gradient(135deg, #df5c39 0%, #c4401e 100%);
+  color: #fffdf8;
+  box-shadow: 0 14px 28px -12px rgba(196, 64, 30, 0.58);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  transition: transform 0.16s ease, box-shadow 0.18s ease;
+}
+
+.voice-hero-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 32px -12px rgba(196, 64, 30, 0.65);
+}
+
+.voice-hero-btn:active {
+  transform: scale(0.985);
+}
+
+.voice-hero-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 250, 240, 0.22);
+  border: 1.5px solid rgba(255, 250, 240, 0.48);
+  flex-shrink: 0;
+}
+
+.voice-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.voice-hero-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.16rem, 3.2vw, 1.38rem);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.voice-hero-sub {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.35;
+  opacity: 0.95;
+}
+
+.voice-hero-hint {
+  margin: 8px 4px 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--cocoa-soft);
+  text-align: center;
+  line-height: 1.4;
+}
+
+/* Bold, clearly bordered editable title input */
+.title-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.notebook-title-input {
+  width: 100%;
+  padding: 12px 92px 12px 14px;
+  border: 2px solid rgba(214, 82, 48, 0.42);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--terracotta-dark);
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: inset 0 2px 6px rgba(108, 52, 26, 0.05);
+}
+
+.notebook-title-input::placeholder {
+  font-weight: 500;
+  color: rgba(139, 104, 87, 0.6);
+}
+
+.notebook-title-input:focus {
+  outline: none;
+  border-color: var(--terracotta);
+  box-shadow: 0 0 0 3px rgba(214, 82, 48, 0.16);
+}
+
+.title-inline-actions {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.title-action-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 82, 48, 0.22);
+  background: #fdf6e9;
+  color: var(--cocoa-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.title-action-btn:hover {
+  background: var(--terracotta-soft);
+  color: var(--terracotta-dark);
+}
+
+.title-mic-btn {
+  background: var(--honey-soft);
+  color: #824906;
+  border-color: rgba(229, 152, 54, 0.45);
+}
+
+/* Smaller, clean digital recipe text inside bordered field */
+.notebook-textarea {
+  min-height: 196px;
+  padding: 10px 14px;
+  border: 2px solid rgba(196, 128, 86, 0.34);
+  border-radius: 14px;
+  font-family: var(--font-ui);
+  font-size: 1.04rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+  background-color: #ffffff;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1.75rem - 1px),
+    rgba(196, 128, 86, 0.18) calc(1.75rem - 1px),
+    rgba(196, 128, 86, 0.18) 1.75rem
+  );
+  box-shadow: inset 0 2px 6px rgba(108, 52, 26, 0.04);
+}
+
+.notebook-textarea::placeholder {
+  font-weight: 500;
+}
+
+/* Step 3: Optional photo-only attachment panel */
+.photo-attach-panel {
+  margin-top: 4px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--paper-warm);
+  border: 1.5px dashed rgba(196, 128, 86, 0.42);
+}
+
+.photo-attach-title {
+  margin: 0 0 3px;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--cocoa);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.photo-attach-title svg {
+  color: var(--terracotta);
+}
+
+.photo-attach-sub {
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--cocoa-soft);
+  line-height: 1.38;
+}
+
+.photo-attach-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attached-photo-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fffdf7;
+  border: 1px solid rgba(196, 128, 86, 0.28);
+}
+
+/* Compact Digital Document Import Strip */
+.digital-import-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(182, 108, 46, 0.36);
+  background: rgba(253, 246, 233, 0.85);
+  color: var(--cocoa-soft);
+  font-size: 0.87rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.digital-import-strip:hover,
+.digital-import-strip.is-dragging {
+  background: #fdebd8;
+  border-color: var(--terracotta);
+  color: var(--cocoa);
+}
+
+/* Bold Saved Card Title + Inline Rename right beside Initial Letter Badge */
+.recipe-title-with-edit {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recipe-card-title {
+  font-family: var(--font-display);
+  font-size: 1.38rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--terracotta-dark);
+  cursor: pointer;
+  border-bottom: 1.5px dashed transparent;
+  transition: border-color 0.15s ease;
+}
+
+.recipe-card-title:hover {
+  border-bottom-color: rgba(180, 62, 32, 0.45);
+}
+
+.inline-rename-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(140, 82, 48, 0.22);
+  background: #fdf6e9;
+  color: var(--cocoa-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.inline-rename-btn:hover {
+  background: var(--honey-soft);
+  color: var(--terracotta-dark);
+}
+
+.inline-title-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.inline-title-edit-input {
+  flex: 1;
+  min-width: 170px;
+  padding: 6px 10px;
+  border: 2px solid var(--terracotta);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--terracotta-dark);
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  outline: none;
+}
+
+/* Smaller neat recipe text on saved cards */
+.recipe-text-sheet {
+  font-family: var(--font-ui);
+  font-size: 1.04rem;
+  font-weight: 600;
+  line-height: 1.72rem;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1.72rem - 1px),
+    rgba(196, 128, 86, 0.18) calc(1.72rem - 1px),
+    rgba(196, 128, 86, 0.18) 1.72rem
+  );
+}
+
+.large-recipes .recipe-text-sheet {
+  font-size: 1.26rem;
+  line-height: 2.05rem;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(2.05rem - 1px),
+    rgba(196, 128, 86, 0.18) calc(2.05rem - 1px),
+    rgba(196, 128, 86, 0.18) 2.05rem
+  );
+}
+
+.large-recipes .recipe-card-title {
+  font-size: 1.6rem;
+}
+
 /* Mobile Responsive */
 @media (max-width: 680px) {
   .app-shell {

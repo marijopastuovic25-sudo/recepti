@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recepti-pwa-v3';
+const CACHE_NAME = 'recepti-pwa-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,7 +7,6 @@ const APP_SHELL = [
   './icon-512.png',
   './apple-touch-icon.png',
   './favicon.png',
-  './primjer-rukopisa.jpg',
 ];
 
 self.addEventListener('install', (event) => {

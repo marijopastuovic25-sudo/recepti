@@ -26,14 +26,14 @@ const CONNECTORS_BEFORE_QTY = new Set([
 const QTY_WORD_RE =
   /^(?:\d+(?:[.,/]\d+)?|pola|prstohvat|malo|jedan|jedna|jedno|dva|dvije|tri|četiri|cetiri|pet|šest|sest|sedam|osam|devet|deset)$/i;
 
-function capitalizeFirst(str: string): string {
+export function capitalizeFirst(str: string): string {
   const trimmed = str.trim();
   if (!trimmed) return '';
   return trimmed[0].toLocaleUpperCase('hr-HR') + trimmed.slice(1);
 }
 
-function applySpokenCommandsAndUnits(raw: string): string {
-  let out = raw
+export function formatSpokenChunkForBody(rawChunk: string): string {
+  let out = rawChunk
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .replace(/\u00a0/g, ' ');
@@ -56,7 +56,6 @@ function applySpokenCommandsAndUnits(raw: string): string {
   out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:litara|litre|litra)(?=$|[^\p{L}])/giu, '$1 l');
   out = out.replace(/(\d+)\s*stupnjeva(?:\s+celzijusa|\s+celzija)?(?=$|[^\p{L}])/giu, '$1 °C');
 
-  // Tidy punctuation spacing while keeping newlines intact
   out = out
     .replace(/[ \t]+/g, ' ')
     .replace(/[ \t]*([,.:;])[ \t]*/g, '$1 ')
@@ -65,6 +64,15 @@ function applySpokenCommandsAndUnits(raw: string): string {
     .trim();
 
   return polishCroatianRecipeText(out);
+}
+
+export function cleanSpokenTitle(rawTitle: string): string {
+  const cleaned = formatSpokenChunkForBody(rawTitle)
+    .replace(/^naslov(?:\s+recepta)?[:\s]+/i, '')
+    .replace(/^recept(?:\s+za)?[:\s]+/i, '')
+    .replace(/[\s.,;:!?-]+$/g, '')
+    .trim();
+  return capitalizeFirst(cleaned);
 }
 
 function splitUnpunctuatedIngredients(chunk: string): string[] {
@@ -87,7 +95,6 @@ function splitUnpunctuatedIngredients(chunk: string): string[] {
       current.length >= 2 &&
       isQtyStart &&
       !CONNECTORS_BEFORE_QTY.has(prevClean) &&
-      // Do not split right after a number/unit modifier like "2 velike žlice" -> Wait, "velike" isn't qty, only new qty triggers split
       !QTY_WORD_RE.test(prevClean);
 
     if (shouldSplit) {
@@ -138,14 +145,16 @@ function formatPreparationText(rawPrep: string): string {
 }
 
 /**
- * Converts a continuous Croatian spoken transcript (from voice reading a handwritten recipe)
- * into a clean structured digital recipe with Title, bulleted Sastojci, and Priprema.
+ * Converts a continuous Croatian spoken transcript into a structured digital recipe
+ * with Title, bulleted Sastojci, and Priprema.
+ * When overwriteTitle is false, an already-set existingTitle is preserved.
  */
 export function structureSpokenCroatianRecipe(
   rawSpeech: string,
-  existingTitle = ''
+  existingTitle = '',
+  overwriteTitle = false
 ): { title: string; text: string } {
-  const normalized = applySpokenCommandsAndUnits(rawSpeech);
+  const normalized = formatSpokenChunkForBody(rawSpeech);
   if (!normalized) {
     return { title: existingTitle.trim(), text: '' };
   }
@@ -156,15 +165,7 @@ export function structureSpokenCroatianRecipe(
   const ingMatch = ingredientsRe.exec(normalized);
   const prepMatch = prepRe.exec(normalized);
 
-  // Strip optional spoken "Naslov recepta ..." prefix
-  const cleanTitle = (value: string): string => {
-    const stripped = value
-      .replace(/^naslov(?:\s+recepta)?[:\s]+/i, '')
-      .replace(/^recept(?:\s+za)?[:\s]+/i, '')
-      .replace(/[\s.,;:!?-]+$/g, '')
-      .trim();
-    return capitalizeFirst(stripped);
-  };
+  const keepExistingTitle = existingTitle.trim() && !overwriteTitle;
 
   // Case A: User spoke "sastojci" and/or "priprema"
   if (ingMatch || prepMatch) {
@@ -195,7 +196,10 @@ export function structureSpokenCroatianRecipe(
       prepChunk = normalized.slice(prepEnd);
     }
 
-    const finalTitle = cleanTitle(titleCandidate) || existingTitle.trim() || 'Glasovni recept';
+    const parsedTitle = cleanSpokenTitle(titleCandidate);
+    const finalTitle = keepExistingTitle
+      ? existingTitle.trim()
+      : parsedTitle || existingTitle.trim() || 'Glasovni recept';
     const sections: string[] = [];
 
     const bulletLines = formatIngredientsList(ingChunk);
@@ -220,22 +224,21 @@ export function structureSpokenCroatianRecipe(
     .map((l) => l.trim())
     .filter(Boolean);
 
-  if (!existingTitle.trim() && lines.length >= 2 && lines[0].length <= 75) {
+  if (!keepExistingTitle && !existingTitle.trim() && lines.length >= 2 && lines[0].length <= 75) {
     return {
-      title: cleanTitle(lines[0]),
+      title: cleanSpokenTitle(lines[0]),
       text: formatPreparationText(lines.slice(1).join('\n')),
     };
   }
 
-  // Single-block text: split on sentence punctuation if available
   const sentences = normalized
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 
-  if (!existingTitle.trim() && sentences.length >= 2 && sentences[0].length <= 75) {
+  if (!keepExistingTitle && !existingTitle.trim() && sentences.length >= 2 && sentences[0].length <= 75) {
     return {
-      title: cleanTitle(sentences[0]),
+      title: cleanSpokenTitle(sentences[0]),
       text: formatPreparationText(sentences.slice(1).join('\n')),
     };
   }
