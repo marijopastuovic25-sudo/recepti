@@ -1,4 +1,4 @@
-export type RecipeSourceType = 'camera' | 'upload' | 'manual';
+export type RecipeSourceType = 'camera' | 'upload' | 'voice' | 'manual';
 
 export interface Recipe {
   id: string;

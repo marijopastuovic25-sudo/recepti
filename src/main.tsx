@@ -5,9 +5,14 @@ import App from './App.tsx';
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Service worker registration is optional in some preview sandboxes
-    });
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        void reg.update();
+      })
+      .catch(() => {
+        // Service worker registration is optional in some preview sandboxes
+      });
   });
 }
 

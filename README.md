@@ -54,7 +54,9 @@ Nakon instalacije na ekranu će se pojaviti ikona „RE” s kuhinjskim mikserom
 
 ## ✨ Što sve aplikacija Recepti nudi?
 
-- **📷 Slikanje ručno pisanih recepata iz bilježnice** — kliknete na kameru, uslikate stranicu iz papirnate bilježnice i aplikacija automatski pretvara rukopis u uredan naslov i tekst u toplom, zabavnom fontu (*Patrick Hand* i *Fredoka*).
+- **📷 Slikanje ručno pisanih recepata iz bilježnice** — kliknete na kameru, uslikate stranicu iz papirnate bilježnice i aplikacija automatski pretvara rukopis u uredan naslov i tekst u toplom, zabavnom fontu (*Patrick Hand* i *Fredoka*) uz pametno izjednačavanje sjene papira i popravak hrvatskih kvačica.
+- **✏️ Pregled i ručna izmjena prije spremanja** — nakon slikanja aplikacija automatski prikazuje korak za provjeru sa **velikom slikom bilježnice iznad polja za uređivanje**, alatima za **izrezivanje samo teksta**, **jači kontrast za blijedi rukopis**, **brzi unos mjera i hrvatskih slova** (`č, ć, ž, š, đ, °C, g, ml, žlica`) i opcijom povrata prethodnog teksta.
+- **🎤 Pročitaj recept glasom (glas u strukturu recepta)** — ako je rukopis nečitak, dodirnite **„Pročitaj recept glasom”**, pročitajte recept naglas (recite naziv jela, zatim *„Sastojci”*, pa *„Priprema”*) i aplikacija sama slaže uredan naslov, natuknice sastojaka i mjere (`g`, `kg`, `ml`, `dl`, `°C`).
 - **🖼️ Originalna slika uvijek ostaje spremljena** — fotografija papirnate stranice ostaje priložena uz svaki recept i može se u bilo kojem trenutku povećati na cijeli ekran (ili zakrenuti za 90° i ponovno pročitati).
 - **📂 Povuci i ispusti (*Drag & Drop*) digitalnih recepata** — jednostavno povucite postojeće recepte iz mape *My Documents* ili ih odaberite s mobitela (podržane su **slike**, **Word `.docx`**, **`.txt`**, **`.md`**, **`.html`** i **`.json`** datoteke).
 - **🔤 Abecedni popis A–Ž** — svi spremljeni recepti automatski se slažu po hrvatskoj abecedi (`A, B, C, Č, Ć, D, Đ, ...`) izravno ispod obrasca za unos, uz pretragu, filter po početnom slovu i gumb za **veća slova** dok kuhate.

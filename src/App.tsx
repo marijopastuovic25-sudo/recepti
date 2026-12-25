@@ -6,15 +6,21 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Contrast,
   Copy,
+  Crop,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileText,
   FolderUp,
   Image as ImageIcon,
   Loader2,
   Mail,
   MessageCircle,
+  Mic,
+  MicOff,
   RotateCw,
   Save,
   Search,
@@ -24,7 +30,9 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Undo2,
   Video,
+  Wand2,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -43,14 +51,46 @@ import type { Recipe, RecipeSourceType } from './utils/recipeDb';
 import {
   compressNotebookImage,
   parseDigitalRecipeFile,
+  polishCroatianRecipeText,
+  readFileAsDataUrl,
   recognizeNotebookImage,
 } from './utils/ocrAndFiles';
-import type { OcrProgressInfo } from './utils/ocrAndFiles';
+import type { NormalizedCropRect, OcrMode, OcrProgressInfo } from './utils/ocrAndFiles';
+import { structureSpokenCroatianRecipe } from './utils/voiceRecipe';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex?: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event?: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+const QUICK_INSERT_TOKENS = ['• ', '- ', '°C', 'g', 'ml', 'žlica', 'č', 'ć', 'ž', 'š', 'đ'];
 
 const PUBLIC_APP_URL = 'https://marijopastuovic25-sudo.github.io/recepti/';
 
@@ -80,6 +120,7 @@ function formatDateHr(timestamp: number): string {
 function getSourceLabel(sourceType: RecipeSourceType): string {
   if (sourceType === 'camera') return 'Iz bilježnice';
   if (sourceType === 'upload') return 'Uvezeno';
+  if (sourceType === 'voice') return 'Glasovni zapis';
   return 'Ručno upisano';
 }
 
@@ -92,8 +133,41 @@ export default function App() {
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState('');
+  const [rawPhotoSource, setRawPhotoSource] = useState('');
   const [sourceType, setSourceType] = useState<RecipeSourceType>('manual');
   const [isDragging, setIsDragging] = useState(false);
+
+  // Pre-save review & editing UX state
+  const [isReviewingDraft, setIsReviewingDraft] = useState(false);
+  const [showLargeInlinePhoto, setShowLargeInlinePhoto] = useState(true);
+  const [inlineZoom, setInlineZoom] = useState(false);
+  const [previousDraft, setPreviousDraft] = useState<{ title: string; text: string } | null>(null);
+
+  // Interactive crop modal state (percentages removed from each edge)
+  const [showCropModal, setShowCropModal] = useState(false);
+  const [cropTop, setCropTop] = useState(8);
+  const [cropBottom, setCropBottom] = useState(8);
+  const [cropLeft, setCropLeft] = useState(5);
+  const [cropRight, setCropRight] = useState(5);
+
+  // Voice dictation & Voice Reader Studio state
+  const [isDictating, setIsDictating] = useState(false);
+  const [showVoiceModal, setShowVoiceModal] = useState(false);
+  const [isVoiceRecording, setIsVoiceRecording] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceInterim, setVoiceInterim] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor })
+        .SpeechRecognition ||
+        (window as unknown as { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor })
+          .webkitSpeechRecognition
+    );
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const voiceRecRef = useRef<SpeechRecognitionInstance | null>(null);
+  const wantsVoiceLoopRef = useRef(false);
 
   // OCR / status state
   const [ocrProgress, setOcrProgress] = useState<OcrProgressInfo | null>(null);
@@ -120,6 +194,7 @@ export default function App() {
   const streamRef = useRef<MediaStream | null>(null);
 
   const formRef = useRef<HTMLFormElement | null>(null);
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const digitalInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -219,59 +294,135 @@ export default function App() {
     setStatusMessage({ type, text: message });
   }, []);
 
+  const stopDictation = useCallback(() => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors if already ended
+    }
+    recognitionRef.current = null;
+    setIsDictating(false);
+  }, []);
+
+  useEffect(() => () => stopDictation(), [stopDictation]);
+
+  const scrollToEditor = useCallback(() => {
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  }, []);
+
   const resetForm = () => {
+    stopDictation();
     setEditingId(null);
     setTitle('');
     setText('');
     setImageDataUrl('');
+    setRawPhotoSource('');
     setSourceType('manual');
+    setIsReviewingDraft(false);
+    setInlineZoom(false);
+    setPreviousDraft(null);
+    setShowCropModal(false);
     setOcrProgress(null);
     if (cameraInputRef.current) cameraInputRef.current.value = '';
     if (digitalInputRef.current) digitalInputRef.current.value = '';
   };
 
   const processNotebookPhoto = useCallback(
-    async (source: File | Blob | string, nextSourceType: RecipeSourceType, rotationDeg = 0) => {
+    async (
+      source: File | Blob | string,
+      nextSourceType: RecipeSourceType,
+      options?: {
+        rotationDeg?: number;
+        cropRect?: NormalizedCropRect;
+        mode?: OcrMode;
+        preserveUndo?: boolean;
+      }
+    ) => {
+      const rotationDeg = options?.rotationDeg ?? 0;
+      const mode = options?.mode ?? 'standard';
       setStatusMessage(null);
-      setOcrProgress({ stage: 'Pripremam fotografiju bilježnice...', percent: 5 });
-      try {
-        const compressed = await compressNotebookImage(source, rotationDeg);
-        setImageDataUrl(compressed);
-        setSourceType(nextSourceType);
+      setOcrProgress({
+        stage: mode === 'strong' ? 'Pojačavam kontrast za blijedi rukopis...' : 'Pripremam fotografiju bilježnice...',
+        percent: 5,
+      });
 
-        const parsed = await recognizeNotebookImage(compressed, title.trim() || 'Recept iz bilježnice', setOcrProgress);
+      if (options?.preserveUndo && (title.trim() || text.trim())) {
+        setPreviousDraft({ title, text });
+      }
+
+      try {
+        // Keep high-res original data URL rotated cleanly for crop / strong re-read
+        const rawUrl = typeof source === 'string' ? source : await readFileAsDataUrl(source);
+        let sourceForOcr: File | Blob | string = source;
+        if (rotationDeg !== 0) {
+          // Rotate high-res source via canvas without heavy compression loss
+          const rotatedCanvas = await compressNotebookImage(rawUrl, rotationDeg);
+          setRawPhotoSource(rotatedCanvas);
+          setImageDataUrl(rotatedCanvas);
+          sourceForOcr = rotatedCanvas;
+        } else {
+          setRawPhotoSource(rawUrl);
+          const compressed = await compressNotebookImage(rawUrl, 0);
+          setImageDataUrl(compressed);
+        }
+
+        setSourceType(nextSourceType);
+        setShowLargeInlinePhoto(true);
+        setInlineZoom(false);
+        setIsReviewingDraft(true);
+
+        const parsed = await recognizeNotebookImage(
+          sourceForOcr,
+          title.trim() || 'Recept iz bilježnice',
+          setOcrProgress,
+          {
+            cropRect: options?.cropRect,
+            mode,
+          }
+        );
+
         if (parsed.title) setTitle(parsed.title);
         if (parsed.text) {
           setText(parsed.text);
-        } else if (!text.trim()) {
           showToast(
             'success',
-            'Slika bilježnice je priložena! Ako je rukopis slabije vidljiv, zakrenite sliku ili slobodno dopišite tekst.'
+            options?.cropRect
+              ? 'Označeni dio je pročitan! Pregledaj i po potrebi ručno ispravi tekst prije spremanja.'
+              : 'Rukopis je pretvoren u tekst! Pregledaj ga ispod slike i slobodno ručno ispravi prije spremanja.'
           );
-          return;
+        } else {
+          showToast(
+            'success',
+            'Slika bilježnice je priložena! Ako je rukopis nejasan, isprobaj „Izreži dio slike” ili slobodno upiši tekst gledajući sliku iznad.'
+          );
         }
-        showToast(
-          'success',
-          'Recept je pročitan iz bilježnice i spreman za pregled! Originalna slika ostaje sačuvana uz recept.'
-        );
+        scrollToEditor();
       } catch (err) {
+        setIsReviewingDraft(true);
         showToast(
           'error',
           err instanceof Error
             ? err.message
-            : 'Nije uspjelo čitanje slike. Slika je sačuvana pa možete ručno upisati recept.'
+            : 'Nije uspjelo automatsko čitanje rukopisa. Slika je sačuvana — možeš ručno upisati recept gledajući sliku iznad.'
         );
+        scrollToEditor();
       } finally {
         setTimeout(() => setOcrProgress(null), 900);
       }
     },
-    [showToast, text, title]
+    [scrollToEditor, showToast, text, title]
   );
 
   const handleCameraInput = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    await processNotebookPhoto(file, 'camera', 0);
+    setCropTop(8);
+    setCropBottom(8);
+    setCropLeft(5);
+    setCropRight(5);
+    await processNotebookPhoto(file, 'camera', { rotationDeg: 0, mode: 'standard', preserveUndo: false });
     e.target.value = '';
   };
 
@@ -284,14 +435,283 @@ export default function App() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
     setShowWebcam(false);
-    await processNotebookPhoto(dataUrl, 'camera', 0);
+    await processNotebookPhoto(dataUrl, 'camera', { rotationDeg: 0, mode: 'standard', preserveUndo: false });
   };
 
   const handleRotateAndReread = async () => {
-    if (!imageDataUrl) return;
-    await processNotebookPhoto(imageDataUrl, sourceType === 'manual' ? 'camera' : sourceType, 90);
+    const src = rawPhotoSource || imageDataUrl;
+    if (!src) return;
+    await processNotebookPhoto(src, sourceType === 'manual' ? 'camera' : sourceType, {
+      rotationDeg: 90,
+      mode: 'standard',
+      preserveUndo: true,
+    });
+  };
+
+  const handleStrongReread = async () => {
+    const src = rawPhotoSource || imageDataUrl;
+    if (!src) return;
+    await processNotebookPhoto(src, sourceType === 'manual' ? 'camera' : sourceType, {
+      rotationDeg: 0,
+      mode: 'strong',
+      preserveUndo: true,
+    });
+  };
+
+  const handleApplyCropOcr = async () => {
+    const src = rawPhotoSource || imageDataUrl;
+    if (!src) return;
+    const cropRect: NormalizedCropRect = {
+      x: cropLeft / 100,
+      y: cropTop / 100,
+      w: Math.max(0.08, (100 - cropLeft - cropRight) / 100),
+      h: Math.max(0.08, (100 - cropTop - cropBottom) / 100),
+    };
+    setShowCropModal(false);
+    await processNotebookPhoto(src, sourceType === 'manual' ? 'camera' : sourceType, {
+      rotationDeg: 0,
+      cropRect,
+      mode: 'strong',
+      preserveUndo: true,
+    });
+  };
+
+  const handleUndoDraft = () => {
+    if (!previousDraft) return;
+    setTitle(previousDraft.title);
+    setText(previousDraft.text);
+    setPreviousDraft(null);
+    showToast('success', 'Vraćen je tvoj prethodni tekst.');
+  };
+
+  const handleFocusEditor = () => {
+    textInputRef.current?.focus();
+    textInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const handleInsertToken = (token: string) => {
+    const el = textInputRef.current;
+    if (!el) {
+      setText((prev) => `${prev}${token}`);
+      return;
+    }
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+    const nextValue = `${text.slice(0, start)}${token}${text.slice(end)}`;
+    setText(nextValue);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + token.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handlePolishText = () => {
+    const nextTitle = polishCroatianRecipeText(title);
+    const nextText = polishCroatianRecipeText(text);
+    if (nextTitle === title && nextText === text) {
+      showToast('success', 'Kvačice su već uredno postavljene!');
+      return;
+    }
+    setPreviousDraft({ title, text });
+    setTitle(nextTitle);
+    setText(nextText);
+    showToast('success', 'Popravljene su hrvatske kvačice na čestim kulinarskim riječima!');
+  };
+
+  const handleToggleDictation = () => {
+    if (isDictating) {
+      stopDictation();
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) return;
+
+    const recognition = new Ctor();
+    recognition.lang = 'hr-HR';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const last = event.results[event.results.length - 1];
+      const spoken = last?.[0]?.transcript?.trim();
+      if (!spoken) return;
+      setText((prev) => (prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken));
+    };
+    recognition.onerror = () => {
+      setIsDictating(false);
+    };
+    recognition.onend = () => {
+      setIsDictating(false);
+    };
+    recognitionRef.current = recognition;
+    setIsDictating(true);
+    recognition.start();
+  };
+
+  const stopVoiceStudioRecording = useCallback(() => {
+    wantsVoiceLoopRef.current = false;
+    try {
+      voiceRecRef.current?.stop();
+    } catch {
+      // Already stopped
+    }
+    voiceRecRef.current = null;
+    setIsVoiceRecording(false);
+    setVoiceInterim('');
+  }, []);
+
+  useEffect(() => () => stopVoiceStudioRecording(), [stopVoiceStudioRecording]);
+
+  const startVoiceStudioRecording = useCallback(() => {
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) {
+      setVoiceError(
+        'Ovaj preglednik ne podržava izravno snimanje glasa. Dodirni polje ispod i pritisni ikonu mikrofona na tipkovnici mobitela pa klikni „Pretvori u strukturu recepta”.'
+      );
+      return;
+    }
+
+    setVoiceError(null);
+    wantsVoiceLoopRef.current = true;
+    setIsVoiceRecording(true);
+
+    const launchSingleUtterance = () => {
+      if (!wantsVoiceLoopRef.current) return;
+      const rec = new Ctor();
+      rec.lang = 'hr-HR';
+      // continuous=false with auto-restart avoids Android Chrome's cumulative duplication bug
+      rec.continuous = false;
+      rec.interimResults = true;
+
+      let localFinal = '';
+
+      rec.onresult = (event) => {
+        let interimPiece = '';
+        const startIdx = event.resultIndex ?? 0;
+        for (let i = startIdx; i < event.results.length; i++) {
+          const item = event.results[i];
+          const chunk = item?.[0]?.transcript?.trim() ?? '';
+          if (!chunk) continue;
+          if (item.isFinal) {
+            localFinal = localFinal ? `${localFinal} ${chunk}` : chunk;
+          } else {
+            interimPiece = interimPiece ? `${interimPiece} ${chunk}` : chunk;
+          }
+        }
+        setVoiceInterim(interimPiece);
+      };
+
+      rec.onerror = (event) => {
+        const errCode = event?.error;
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          wantsVoiceLoopRef.current = false;
+          setIsVoiceRecording(false);
+          setVoiceError('Nije odobren pristup mikrofonu. Omogući mikrofon u pregledniku ili koristi tipkovnični mikrofon ispod.');
+        } else if (errCode === 'audio-capture') {
+          wantsVoiceLoopRef.current = false;
+          setIsVoiceRecording(false);
+          setVoiceError('Mikrofon nije pronađen na uređaju.');
+        }
+      };
+
+      rec.onend = () => {
+        if (localFinal.trim()) {
+          const finalized = localFinal.trim();
+          setVoiceTranscript((prev) => (prev.trim() ? `${prev.trimEnd()} ${finalized}` : finalized));
+        }
+        setVoiceInterim('');
+        if (wantsVoiceLoopRef.current) {
+          setTimeout(() => {
+            if (wantsVoiceLoopRef.current) {
+              try {
+                launchSingleUtterance();
+              } catch {
+                wantsVoiceLoopRef.current = false;
+                setIsVoiceRecording(false);
+              }
+            }
+          }, 120);
+        } else {
+          setIsVoiceRecording(false);
+          voiceRecRef.current = null;
+        }
+      };
+
+      voiceRecRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        wantsVoiceLoopRef.current = false;
+        setIsVoiceRecording(false);
+      }
+    };
+
+    launchSingleUtterance();
+  }, []);
+
+  const openVoiceStudio = useCallback(() => {
+    stopDictation();
+    setVoiceError(null);
+    setVoiceInterim('');
+    setShowVoiceModal(true);
+  }, [stopDictation]);
+
+  const closeVoiceStudio = useCallback(() => {
+    stopVoiceStudioRecording();
+    setShowVoiceModal(false);
+  }, [stopVoiceStudioRecording]);
+
+  const handleApplyVoiceStructure = () => {
+    const combined = [voiceTranscript.trim(), voiceInterim.trim()].filter(Boolean).join(' ').trim();
+    stopVoiceStudioRecording();
+    if (!combined) {
+      setVoiceError('Prvo pročitaj ili upiši recept u polje iznad.');
+      return;
+    }
+
+    if (title.trim() || text.trim()) {
+      setPreviousDraft({ title, text });
+    }
+
+    const structured = structureSpokenCroatianRecipe(combined, title);
+    setTitle(structured.title);
+    setText(structured.text);
+    setSourceType(imageDataUrl ? sourceType : 'voice');
+    setIsReviewingDraft(true);
+    setShowLargeInlinePhoto(Boolean(imageDataUrl));
+    setVoiceTranscript('');
+    setVoiceInterim('');
+    setShowVoiceModal(false);
+    showToast(
+      'success',
+      'Glasovni recept je složen u naslov, sastojke i pripremu! Pregledaj i po potrebi ispravi prije spremanja.'
+    );
+    scrollToEditor();
+  };
+
+  const handleStructureCurrentText = () => {
+    if (!text.trim()) {
+      showToast('error', 'Upiši ili izdiktiraj tekst recepta prije slaganja u strukturu.');
+      return;
+    }
+    setPreviousDraft({ title, text });
+    const structured = structureSpokenCroatianRecipe(text, title);
+    if (structured.title && (!title.trim() || title.trim() === 'Recept iz bilježnice')) {
+      setTitle(structured.title);
+    }
+    setText(structured.text);
+    setIsReviewingDraft(true);
+    showToast('success', 'Tekst je složen u preglednu strukturu recepta!');
   };
 
   const handleTrySamplePhoto = async () => {
@@ -301,7 +721,11 @@ export default function App() {
       const response = await fetch('./primjer-rukopisa.jpg');
       if (!response.ok) throw new Error('Primjer rukopisa nije pronađen.');
       const blob = await response.blob();
-      await processNotebookPhoto(blob, 'camera', 0);
+      setCropTop(8);
+      setCropBottom(8);
+      setCropLeft(5);
+      setCropRight(5);
+      await processNotebookPhoto(blob, 'camera', { rotationDeg: 0, mode: 'standard', preserveUndo: false });
     } catch (err) {
       setOcrProgress(null);
       showToast('error', err instanceof Error ? err.message : 'Greška pri učitavanju primjera.');
@@ -316,7 +740,18 @@ export default function App() {
 
       try {
         if (files.length === 1) {
-          const parsed = await parseDigitalRecipeFile(files[0], setOcrProgress);
+          const singleFile = files[0];
+          const isImg =
+            (singleFile.type && singleFile.type.startsWith('image/')) ||
+            /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(singleFile.name);
+          if (isImg) {
+            const rawUrl = await readFileAsDataUrl(singleFile);
+            setRawPhotoSource(rawUrl);
+          } else {
+            setRawPhotoSource('');
+          }
+
+          const parsed = await parseDigitalRecipeFile(singleFile, setOcrProgress);
           if (parsed.importedRecipes && parsed.importedRecipes.length > 0) {
             const count = await importManyRecipes(parsed.importedRecipes);
             await loadRecipes();
@@ -326,12 +761,15 @@ export default function App() {
             setText(parsed.text);
             setImageDataUrl(parsed.imageDataUrl);
             setSourceType(parsed.sourceType);
+            setIsReviewingDraft(true);
+            setShowLargeInlinePhoto(Boolean(parsed.imageDataUrl));
             showToast(
               'success',
               parsed.imageDataUrl
-                ? 'Slika recepta je učitana i pretvorena u tekst. Provjeri i spremi recept!'
-                : 'Digitalni recept je učitan u obrazac. Provjeri naslov i tekst pa klikni „Spremi recept”.'
+                ? 'Slika recepta je učitana i pretvorena u tekst. Pregledaj i po potrebi ispravi prije spremanja!'
+                : 'Digitalni recept je učitan u obrazac. Pregledaj i po potrebi uredi pa klikni „Potvrdi i spremi recept”.'
             );
+            scrollToEditor();
           }
           return;
         }
@@ -376,7 +814,7 @@ export default function App() {
         if (digitalInputRef.current) digitalInputRef.current.value = '';
       }
     },
-    [loadRecipes, showToast]
+    [loadRecipes, scrollToEditor, showToast]
   );
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
@@ -440,7 +878,12 @@ export default function App() {
     setTitle(recipe.title);
     setText(recipe.text);
     setImageDataUrl(recipe.imageDataUrl);
+    setRawPhotoSource(recipe.imageDataUrl);
     setSourceType(recipe.sourceType);
+    setIsReviewingDraft(false);
+    setShowLargeInlinePhoto(Boolean(recipe.imageDataUrl));
+    setInlineZoom(false);
+    setPreviousDraft(null);
     setStatusMessage(null);
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -664,6 +1107,22 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Voice Reader Card */}
+              <button
+                id="open-voice-reader-btn"
+                type="button"
+                className="voice-box"
+                onClick={openVoiceStudio}
+              >
+                <span className="voice-icon-ring" aria-hidden="true">
+                  <Mic size={28} />
+                </span>
+                <span className="camera-title">Pročitaj recept glasom</span>
+                <span className="camera-hint">
+                  Ako je rukopis nečitak, pročitaj recept naglas i pretvori glas u uredan zapis
+                </span>
+              </button>
+
               {/* Drag and Drop digital recipes card */}
               <div
                 id="digital-dropzone"
@@ -741,7 +1200,7 @@ export default function App() {
               </div>
             )}
 
-            {/* Paper-notebook style form */}
+            {/* Paper-notebook style form & pre-save digital editor */}
             <form ref={formRef} className="notebook-form" onSubmit={(e) => void handleSaveRecipe(e)}>
               {editingId && (
                 <div className="editing-chip">
@@ -750,62 +1209,134 @@ export default function App() {
                 </div>
               )}
 
-              {imageDataUrl && (
-                <div className="photo-preview-strip">
-                  <button
-                    type="button"
-                    className="photo-preview-thumb-btn"
-                    onClick={() =>
-                      setLightboxImage({
-                        src: imageDataUrl,
-                        title: title.trim() || 'Originalna slika iz bilježnice',
-                      })
-                    }
-                    title="Povećaj sliku iz bilježnice"
-                  >
-                    <img
-                      src={imageDataUrl}
-                      alt="Priložena fotografija recepta iz papirnate bilježnice"
-                      className="photo-preview-thumb"
-                    />
-                  </button>
-                  <div className="photo-preview-meta">
-                    <p className="photo-preview-label">Originalna slika iz bilježnice</p>
-                    <p className="photo-preview-sub">
-                      Ova fotografija ostaje trajno sačuvana uz tvoj recept kako je uvijek možeš usporediti.
+              {isReviewingDraft && !editingId && (
+                <div className="review-step-banner" id="review-step-banner">
+                  <div className="review-step-copy">
+                    <p className="review-step-title">
+                      <Edit3 size={17} />
+                      Korak 2: Pregledaj i po potrebi ispravi digitalni zapis prije spremanja
                     </p>
-                    <div className="photo-preview-actions">
+                    <p className="review-step-desc">
+                      Rukopis je pretvoren u tekst ispod. Dodirni bilo gdje u naslov ili tekst kako bi ručno ispravio eventualne greške prije spremanja u bilježnicu.
+                    </p>
+                  </div>
+                  <button
+                    id="focus-editor-btn"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleFocusEditor}
+                  >
+                    <Edit3 size={14} />
+                    Uredi tekst sada
+                  </button>
+                </div>
+              )}
+
+              {imageDataUrl && (
+                <div className="inline-reference-box">
+                  <div className="inline-reference-header">
+                    <div>
+                      <p className="photo-preview-label" style={{ margin: 0 }}>
+                        Originalna slika iz bilježnice
+                      </p>
+                      <p className="photo-preview-sub" style={{ margin: '2px 0 0' }}>
+                        Ostaje trajno sačuvana uz recept — usporedi rukopis dok uređuješ tekst ispod.
+                      </p>
+                    </div>
+                    <button
+                      id="toggle-inline-photo-btn"
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => setShowLargeInlinePhoto((v) => !v)}
+                    >
+                      {showLargeInlinePhoto ? <EyeOff size={14} /> : <Eye size={14} />}
+                      {showLargeInlinePhoto ? 'Smanji sliku' : 'Usporedi sa slikom'}
+                    </button>
+                  </div>
+
+                  {showLargeInlinePhoto && (
+                    <div className="inline-reference-viewport">
+                      <img
+                        src={imageDataUrl}
+                        alt="Priložena fotografija recepta iz papirnate bilježnice"
+                        className={`inline-reference-img ${inlineZoom ? 'is-zoomed' : ''}`}
+                      />
+                    </div>
+                  )}
+
+                  <div className="photo-preview-actions" style={{ marginTop: 10 }}>
+                    <button
+                      id="read-photo-aloud-btn"
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={openVoiceStudio}
+                    >
+                      <Mic size={14} />
+                      Rukopis nejasan? Pročitaj glasom
+                    </button>
+                    {showLargeInlinePhoto && (
                       <button
                         type="button"
-                        className="btn btn-soft btn-sm"
-                        onClick={() => void handleRotateAndReread()}
-                        disabled={Boolean(ocrProgress)}
-                      >
-                        <RotateCw size={14} />
-                        Zakreni 90° &amp; pročitaj
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-soft btn-sm"
-                        onClick={() =>
-                          setLightboxImage({
-                            src: imageDataUrl,
-                            title: title.trim() || 'Originalna slika iz bilježnice',
-                          })
-                        }
+                        className="btn btn-honey btn-sm"
+                        onClick={() => setInlineZoom((z) => !z)}
                       >
                         <ZoomIn size={14} />
-                        Povećaj
+                        {inlineZoom ? 'Prikaži cijelu (1×)' : 'Zumiraj (1.8×)'}
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger-soft btn-sm"
-                        onClick={() => setImageDataUrl('')}
-                      >
-                        <Trash2 size={14} />
-                        Ukloni
-                      </button>
-                    </div>
+                    )}
+                    <button
+                      id="open-crop-modal-btn"
+                      type="button"
+                      className="btn btn-honey btn-sm"
+                      onClick={() => setShowCropModal(true)}
+                      disabled={Boolean(ocrProgress)}
+                    >
+                      <Crop size={14} />
+                      Izreži samo tekst
+                    </button>
+                    <button
+                      id="reread-strong-btn"
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => void handleStrongReread()}
+                      disabled={Boolean(ocrProgress)}
+                    >
+                      <Contrast size={14} />
+                      Jači kontrast
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => void handleRotateAndReread()}
+                      disabled={Boolean(ocrProgress)}
+                    >
+                      <RotateCw size={14} />
+                      Zakreni 90°
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() =>
+                        setLightboxImage({
+                          src: imageDataUrl,
+                          title: title.trim() || 'Originalna slika iz bilježnice',
+                        })
+                      }
+                    >
+                      <ZoomIn size={14} />
+                      Cijeli zaslon
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      onClick={() => {
+                        setImageDataUrl('');
+                        setRawPhotoSource('');
+                      }}
+                    >
+                      <Trash2 size={14} />
+                      Ukloni sliku
+                    </button>
                   </div>
                 </div>
               )}
@@ -829,9 +1360,88 @@ export default function App() {
               <div className="field-group">
                 <label className="field-label" htmlFor="recipe-text-input">
                   <span>Recept (sastojci i priprema)</span>
-                  <span className="field-hint">Kao u papirnatoj bilježnici</span>
+                  <span className="field-hint">Slobodno dopiši ili ispravi tekst</span>
                 </label>
+
+                <div className="editor-toolbar" aria-label="Pomoćni alati za uređivanje teksta">
+                  <div className="toolbar-group">
+                    {QUICK_INSERT_TOKENS.map((token) => (
+                      <button
+                        key={token}
+                        type="button"
+                        className="insert-pill"
+                        onClick={() => handleInsertToken(token)}
+                        title={`Umetni „${token}”`}
+                      >
+                        {token.trim()}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="toolbar-divider" aria-hidden="true" />
+                  <div className="toolbar-group">
+                    <button
+                      id="structure-text-btn"
+                      type="button"
+                      className="btn btn-honey btn-sm"
+                      style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                      onClick={handleStructureCurrentText}
+                    >
+                      <Sparkles size={13} />
+                      Posloži u strukturu
+                    </button>
+                    <button
+                      id="polish-text-btn"
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                      onClick={handlePolishText}
+                    >
+                      <Wand2 size={13} />
+                      Popravi kvačice
+                    </button>
+                    {speechSupported && (
+                      <button
+                        id="dictate-btn"
+                        type="button"
+                        className={`btn btn-soft btn-sm ${isDictating ? 'dictate-active' : ''}`}
+                        style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                        onClick={handleToggleDictation}
+                      >
+                        {isDictating ? <MicOff size={13} /> : <Mic size={13} />}
+                        {isDictating ? 'Zaustavi' : 'Diktiraj'}
+                      </button>
+                    )}
+                    {previousDraft && (
+                      <button
+                        id="undo-draft-btn"
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                        onClick={handleUndoDraft}
+                      >
+                        <Undo2 size={13} />
+                        Vrati prethodni tekst
+                      </button>
+                    )}
+                    {text && (
+                      <button
+                        type="button"
+                        className="btn btn-danger-soft btn-sm"
+                        style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                        onClick={() => {
+                          setPreviousDraft({ title, text });
+                          setText('');
+                          textInputRef.current?.focus();
+                        }}
+                      >
+                        Očisti tekst
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 <textarea
+                  ref={textInputRef}
                   id="recipe-text-input"
                   className="notebook-textarea"
                   placeholder={'Sastojci:\n- 2 jaja\n- 300 g brašna\n...\n\nPriprema:\nUmutiti i peći dok ne porumeni.'}
@@ -849,7 +1459,11 @@ export default function App() {
                   disabled={isSaving || Boolean(ocrProgress)}
                 >
                   <Save size={18} />
-                  {editingId ? 'Spremi promjene' : 'Spremi recept'}
+                  {editingId
+                    ? 'Spremi promjene'
+                    : isReviewingDraft
+                    ? 'Potvrdi i spremi recept'
+                    : 'Spremi recept'}
                 </button>
 
                 {(title || text || imageDataUrl || editingId) && (
@@ -864,6 +1478,12 @@ export default function App() {
                   </button>
                 )}
               </div>
+
+              {isReviewingDraft && !editingId && (
+                <p className="save-helper-note">
+                  Sprema tvoj pregledani i ispravljeni digitalni zapis zajedno s originalnom slikom iz bilježnice.
+                </p>
+              )}
             </form>
 
             {/* Saved Alphabetical Recipes Section directly below on the same card */}
@@ -1295,6 +1915,240 @@ export default function App() {
                 className="btn btn-soft btn-sm"
                 onClick={() => setShowWebcam(false)}
               >
+                Odustani
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Crop Modal for Better Handwriting Recognition */}
+      {showCropModal && (rawPhotoSource || imageDataUrl) && (
+        <div
+          id="crop-modal"
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="crop-modal-title"
+          onClick={() => setShowCropModal(false)}
+        >
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 id="crop-modal-title">Izreži samo tekst recepta</h3>
+              <button
+                type="button"
+                className="icon-close-btn"
+                onClick={() => setShowCropModal(false)}
+                aria-label="Zatvori"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            <p style={{ margin: '0 0 12px', fontSize: '0.88rem', color: 'var(--cocoa-soft)', lineHeight: 1.4 }}>
+              Pomakni klizače da ukloniš stol, prste ili rubove bilježnice — ostavi samo dio s rukopisom kako bi čitač puno točnije prepoznao recept.
+            </p>
+
+            <div className="crop-preview-stage">
+              <img
+                src={rawPhotoSource || imageDataUrl}
+                alt="Odabir područja s receptom"
+                className="crop-preview-img"
+              />
+              <div
+                className="crop-selection-frame"
+                style={{
+                  top: `${cropTop}%`,
+                  bottom: `${cropBottom}%`,
+                  left: `${cropLeft}%`,
+                  right: `${cropRight}%`,
+                }}
+              />
+            </div>
+
+            <div className="crop-sliders-grid">
+              <label className="crop-slider-label">
+                <span>Obreži odozgo ({cropTop}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, 82 - cropBottom)}
+                  value={cropTop}
+                  onChange={(e) => setCropTop(Number(e.target.value))}
+                />
+              </label>
+              <label className="crop-slider-label">
+                <span>Obreži odozdo ({cropBottom}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, 82 - cropTop)}
+                  value={cropBottom}
+                  onChange={(e) => setCropBottom(Number(e.target.value))}
+                />
+              </label>
+              <label className="crop-slider-label">
+                <span>Obreži slijeva ({cropLeft}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, 82 - cropRight)}
+                  value={cropLeft}
+                  onChange={(e) => setCropLeft(Number(e.target.value))}
+                />
+              </label>
+              <label className="crop-slider-label">
+                <span>Obreži zdesna ({cropRight}%)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, 82 - cropLeft)}
+                  value={cropRight}
+                  onChange={(e) => setCropRight(Number(e.target.value))}
+                />
+              </label>
+            </div>
+
+            <div className="form-actions" style={{ marginTop: 0 }}>
+              <button
+                id="apply-crop-ocr-btn"
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleApplyCropOcr()}
+              >
+                <Crop size={17} />
+                Pročitaj označeni dio
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => {
+                  setCropTop(0);
+                  setCropBottom(0);
+                  setCropLeft(0);
+                  setCropRight(0);
+                }}
+              >
+                Poništi rubove
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={() => setShowCropModal(false)}
+              >
+                Odustani
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Voice Recipe Reader Studio Modal */}
+      {showVoiceModal && (
+        <div
+          id="voice-modal"
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="voice-modal-title"
+          onClick={closeVoiceStudio}
+        >
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 id="voice-modal-title">Pročitaj recept glasom</h3>
+              <button
+                type="button"
+                className="icon-close-btn"
+                onClick={closeVoiceStudio}
+                aria-label="Zatvori"
+              >
+                <X size={19} />
+              </button>
+            </div>
+
+            {imageDataUrl && (
+              <div className="voice-studio-photo">
+                <img src={imageDataUrl} alt="Fotografija recepta za čitanje naglas" />
+              </div>
+            )}
+
+            <div className="voice-studio-tip">
+              Savjet: Reci naziv jela, zatim riječ <strong>„Sastojci”</strong>, nabroji sastojke, pa reci{' '}
+              <strong>„Priprema”</strong> i opiši postupak. Aplikacija će sama složiti naslov, natuknice i mjere (g, ml, °C).
+            </div>
+
+            {voiceError && (
+              <div className="alert-banner alert-error" role="alert">
+                <X size={18} />
+                <span>{voiceError}</span>
+              </div>
+            )}
+
+            {!speechSupported && !voiceError && (
+              <div className="voice-studio-tip" style={{ background: '#fdeee8', color: '#8f2c17' }}>
+                Ovaj preglednik ne podržava izravno snimanje glasa. Dodirni polje ispod i pritisni ikonu
+                mikrofona na tipkovnici mobitela pa klikni <strong>„Pretvori u strukturu recepta”</strong>.
+              </div>
+            )}
+
+            <div className="voice-controls-row">
+              {speechSupported && (
+                <button
+                  id="voice-record-toggle-btn"
+                  type="button"
+                  className={`btn ${isVoiceRecording ? 'dictate-active' : 'btn-primary'}`}
+                  onClick={() =>
+                    isVoiceRecording ? stopVoiceStudioRecording() : startVoiceStudioRecording()
+                  }
+                >
+                  {isVoiceRecording ? <MicOff size={18} /> : <Mic size={18} />}
+                  {isVoiceRecording ? 'Zaustavi slušanje' : 'Pokreni čitanje naglas'}
+                </button>
+              )}
+
+              {voiceTranscript && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() => {
+                    setVoiceTranscript('');
+                    setVoiceInterim('');
+                  }}
+                >
+                  Očisti tekst
+                </button>
+              )}
+            </div>
+
+            {voiceInterim && (
+              <div className="voice-live-interim" aria-live="polite">
+                Slušam: „{voiceInterim}”
+              </div>
+            )}
+
+            <label className="field-label" htmlFor="voice-transcript-textarea">
+              <span>Pročitani tekst recepta</span>
+              <span className="field-hint">Možeš i ručno doraditi</span>
+            </label>
+            <textarea
+              id="voice-transcript-textarea"
+              className="voice-transcript-textarea"
+              placeholder="Npr.: Domaća štrudla od jabuka sastojci 500 grama glatkog brašna 1 kilogram jabuka 120 grama šećera priprema naribati jabuke..."
+              value={voiceTranscript}
+              onChange={(e) => setVoiceTranscript(e.target.value)}
+            />
+
+            <div className="form-actions" style={{ marginTop: 0 }}>
+              <button
+                id="apply-voice-structure-btn"
+                type="button"
+                className="btn btn-primary"
+                onClick={handleApplyVoiceStructure}
+              >
+                <Sparkles size={17} />
+                Pretvori u strukturu recepta
+              </button>
+              <button type="button" className="btn btn-soft btn-sm" onClick={closeVoiceStudio}>
                 Odustani
               </button>
             </div>
