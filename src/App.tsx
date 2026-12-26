@@ -29,7 +29,6 @@ import {
   Trash2,
   Type,
   Undo2,
-  Wand2,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -50,7 +49,6 @@ import {
   compressNotebookImage,
   isImageFile,
   parseDigitalRecipeFile,
-  polishCroatianRecipeText,
 } from './utils/ocrAndFiles';
 import type { FileProgressInfo } from './utils/ocrAndFiles';
 import {
@@ -506,19 +504,6 @@ export default function App() {
 
   const handleRemovePhotoAt = (index: number) => {
     setImageDataUrls((prev) => prev.filter((_, idx) => idx !== index));
-  };
-
-  const handlePolishText = () => {
-    const nextTitle = polishCroatianRecipeText(title);
-    const nextText = polishCroatianRecipeText(text);
-    if (nextTitle === title && nextText === text) {
-      showToast('success', 'Kvačice su već uredno postavljene!');
-      return;
-    }
-    setPreviousDraft({ title, text });
-    setTitle(nextTitle);
-    setText(nextText);
-    showToast('success', 'Popravljene su hrvatske kvačice na čestim kulinarskim riječima!');
   };
 
   const handleStructureCurrentText = () => {
@@ -1076,16 +1061,6 @@ export default function App() {
                     >
                       <Sparkles size={13} />
                       Posloži u strukturu
-                    </button>
-                    <button
-                      id="polish-text-btn"
-                      type="button"
-                      className="btn btn-soft btn-sm"
-                      style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
-                      onClick={handlePolishText}
-                    >
-                      <Wand2 size={13} />
-                      Popravi kvačice
                     </button>
                     {previousDraft && (
                       <button
