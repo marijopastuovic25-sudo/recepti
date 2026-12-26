@@ -2056,19 +2056,16 @@ body {
 .ingredient-icon-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px 3px 5px;
-  border-radius: 999px;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 12px;
   background: #fdf6e9;
-  border: 1px solid rgba(196, 128, 86, 0.26);
-  color: var(--cocoa-soft);
-  font-size: 0.78rem;
-  font-weight: 800;
+  border: 1px solid rgba(196, 128, 86, 0.24);
 }
 
 .ingredient-icon-img {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   display: block;
 }

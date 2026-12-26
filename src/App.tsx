@@ -1585,11 +1585,10 @@ export default function App() {
                                     src={ing.src}
                                     alt={ing.label}
                                     className="ingredient-icon-img"
-                                    width={28}
-                                    height={28}
+                                    width={32}
+                                    height={32}
                                     loading="lazy"
                                   />
-                                  <span>{ing.label}</span>
                                 </span>
                               ))}
                             </div>
