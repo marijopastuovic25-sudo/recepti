@@ -8,12 +8,15 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardPaste,
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
   FolderUp,
   Image as ImageIcon,
+  Link2,
   Loader2,
   Mail,
   MessageCircle,
@@ -122,7 +125,27 @@ function getSourceLabel(sourceType: RecipeSourceType): string {
   return 'Ručno upisano';
 }
 
+function normalizeWebLink(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProto);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function isYouTubeUrl(url: string): boolean {
+  return /(?:youtube\.com|youtu\.be)/i.test(url);
+}
+
 export default function App() {
+  const [activeTab, setActiveTab] = useState<'unos' | 'zbirka'>('unos');
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [isLoadingRecipes, setIsLoadingRecipes] = useState(true);
 
@@ -131,6 +154,7 @@ export default function App() {
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
+  const [linkUrl, setLinkUrl] = useState('');
   const [sourceType, setSourceType] = useState<RecipeSourceType>('voice');
   const [previousDraft, setPreviousDraft] = useState<{ title: string; text: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -431,6 +455,7 @@ export default function App() {
     setTitle('');
     setText('');
     setImageDataUrls([]);
+    setLinkUrl('');
     setSourceType('voice');
     setPreviousDraft(null);
     setVoiceError(null);
@@ -438,6 +463,22 @@ export default function App() {
     if (cameraInputRef.current) cameraInputRef.current.value = '';
     if (galleryInputRef.current) galleryInputRef.current.value = '';
     if (digitalInputRef.current) digitalInputRef.current.value = '';
+  };
+
+  const handlePasteLink = async () => {
+    try {
+      if (navigator.clipboard?.readText) {
+        const clip = (await navigator.clipboard.readText()).trim();
+        if (clip) {
+          setLinkUrl(clip);
+          showToast('success', 'Link je zalijepljen!');
+          return;
+        }
+      }
+      showToast('error', 'Međuspremnik je prazan ili preglednik ne dopušta automatsko lijepljenje — zalijepi ručno u polje.');
+    } catch {
+      showToast('error', 'Dodirni polje za link i odaberi „Zalijepi” (Paste).');
+    }
   };
 
   // Multi-photo / screenshot attachment ONLY (zero OCR!)
@@ -603,14 +644,15 @@ export default function App() {
     stopDictation();
     const cleanTitle = title.trim();
     const cleanText = text.trim();
+    const cleanLink = normalizeWebLink(linkUrl);
 
     if (!cleanTitle) {
       showToast('error', 'Upiši ili izdiktiraj naslov recepta prije spremanja.');
       titleInputRef.current?.focus();
       return;
     }
-    if (!cleanText && imageDataUrls.length === 0) {
-      showToast('error', 'Izdiktiraj/upiši tekst recepta ili priloži sliku iz bilježnice.');
+    if (!cleanText && imageDataUrls.length === 0 && !cleanLink) {
+      showToast('error', 'Izdiktiraj/upiši tekst recepta, priloži sliku ili dodaj link.');
       return;
     }
 
@@ -624,6 +666,7 @@ export default function App() {
         text: cleanText,
         imageDataUrl: imageDataUrls[0] ?? '',
         imageDataUrls: [...imageDataUrls],
+        linkUrl: cleanLink,
         sourceType,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
@@ -655,11 +698,15 @@ export default function App() {
     setTitle(recipe.title);
     setText(recipe.text);
     setImageDataUrls(getRecipeImages(recipe));
+    setLinkUrl(recipe.linkUrl ?? '');
     setSourceType(recipe.sourceType);
     setPreviousDraft(null);
     setStatusMessage(null);
-    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(() => titleInputRef.current?.focus(), 200);
+    setActiveTab('unos');
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      titleInputRef.current?.focus();
+    }, 150);
   };
 
   // Inline title rename right next to initial letter badge on saved recipe cards
@@ -791,7 +838,8 @@ export default function App() {
   };
 
   const handleShareSingleRecipe = async (recipe: Recipe) => {
-    const content = `Recepti — Moja kuhinjska bilježnica\n${shareUrl}\n\n${recipe.title}\n\n${recipe.text}`;
+    const linkPart = recipe.linkUrl ? `\n${recipe.linkUrl}` : '';
+    const content = `Recepti — Moja kuhinjska bilježnica\n${shareUrl}\n\n${recipe.title}${linkPart}\n\n${recipe.text}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: recipe.title, text: content });
@@ -866,7 +914,30 @@ export default function App() {
         </header>
 
         <main>
-          <section className="kitchen-card" aria-label="Unos i popis recepata">
+          <nav className="main-tabs-bar" aria-label="Odabir prikaza">
+            <button
+              id="tab-unos-btn"
+              type="button"
+              className={`main-tab-btn ${activeTab === 'unos' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('unos')}
+            >
+              <Mic size={18} />
+              <span>Unos recepta</span>
+            </button>
+            <button
+              id="tab-zbirka-btn"
+              type="button"
+              className={`main-tab-btn ${activeTab === 'zbirka' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('zbirka')}
+            >
+              <BookOpen size={18} />
+              <span>Moji recepti</span>
+              <span className="tab-count-badge">{recipes.length}</span>
+            </button>
+          </nav>
+
+          {activeTab === 'unos' && (
+          <section className="kitchen-card" aria-label="Unos recepta">
             <div className="section-heading">
               <h2>
                 <Mic size={23} />
@@ -1197,6 +1268,46 @@ export default function App() {
                 </div>
               </div>
 
+              {/* 4. Optional YouTube / Web Link */}
+              <div className="link-attach-panel" id="link-attach-panel">
+                <label className="field-label" htmlFor="recipe-link-input" style={{ marginBottom: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Link2 size={16} style={{ color: 'var(--terracotta)' }} />
+                    4. Video ili web link (YouTube, web adresa — po želji)
+                  </span>
+                </label>
+                <div className="link-input-row">
+                  <input
+                    id="recipe-link-input"
+                    type="url"
+                    className="link-url-input"
+                    placeholder="https://www.youtube.com/watch?v=... ili web adresa recepta"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                    maxLength={1000}
+                  />
+                  <button
+                    id="paste-link-btn"
+                    type="button"
+                    className="btn btn-honey btn-sm"
+                    onClick={() => void handlePasteLink()}
+                  >
+                    <ClipboardPaste size={15} />
+                    Zalijepi link
+                  </button>
+                  {linkUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      onClick={() => setLinkUrl('')}
+                      aria-label="Ukloni link"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="form-actions">
                 <button
                   id="save-recipe-btn"
@@ -1208,7 +1319,7 @@ export default function App() {
                   {editingId ? 'Spremi promjene' : 'Spremi recept'}
                 </button>
 
-                {(title || text || imageDataUrls.length > 0 || editingId) && (
+                {(title || text || imageDataUrls.length > 0 || linkUrl || editingId) && (
                   <button
                     id="clear-form-btn"
                     type="button"
@@ -1268,9 +1379,20 @@ export default function App() {
                 }}
               />
             </div>
+          </section>
+          )}
 
-            {/* Saved Alphabetical Recipes Section directly below on the same card */}
-            <div className="kitchen-divider">Moji spremljeni recepti</div>
+          {activeTab === 'zbirka' && (
+          <section className="kitchen-card" aria-label="Zbirka recepata">
+            {statusMessage && (
+              <div
+                className={`alert-banner ${statusMessage.type === 'success' ? 'alert-success' : 'alert-error'}`}
+                role={statusMessage.type === 'error' ? 'alert' : 'status'}
+              >
+                {statusMessage.type === 'success' ? <Check size={18} /> : <X size={18} />}
+                <span>{statusMessage.text}</span>
+              </div>
+            )}
 
             <div
               className={
@@ -1523,6 +1645,28 @@ export default function App() {
                           )}
                         </div>
 
+                        {recipe.linkUrl && (
+                          <div className="recipe-link-row">
+                            <a
+                              href={recipe.linkUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-honey btn-sm"
+                            >
+                              <ExternalLink size={14} />
+                              {isYouTubeUrl(recipe.linkUrl) ? 'Otvori YouTube video' : 'Otvori web link'}
+                            </a>
+                            <button
+                              type="button"
+                              className="btn btn-soft btn-sm"
+                              onClick={() => void copyToClipboard(recipe.linkUrl || '', `link-${recipe.id}`)}
+                            >
+                              {copiedKey === `link-${recipe.id}` ? <Check size={14} /> : <Copy size={14} />}
+                              {copiedKey === `link-${recipe.id}` ? 'Kopirano!' : 'Kopiraj link'}
+                            </button>
+                          </div>
+                        )}
+
                         {(() => {
                           const ingredientIcons = extractMatchedIngredientIcons(recipe.title, recipe.text);
                           if (!ingredientIcons.length) return null;
@@ -1612,6 +1756,7 @@ export default function App() {
               )}
             </div>
           </section>
+          )}
         </main>
 
         <footer className="app-footer">

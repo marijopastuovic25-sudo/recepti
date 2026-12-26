@@ -364,6 +364,7 @@ export async function parseDigitalRecipeFile(
             text: typeof item.text === 'string' ? item.text.trim() : '',
             imageDataUrl: allImgs[0] ?? '',
             imageDataUrls: allImgs,
+            linkUrl: typeof item.linkUrl === 'string' ? item.linkUrl.trim() : '',
             sourceType: (item.sourceType === 'camera' ||
             item.sourceType === 'upload' ||
             item.sourceType === 'voice' ||

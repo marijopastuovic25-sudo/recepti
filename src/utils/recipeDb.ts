@@ -6,6 +6,7 @@ export interface Recipe {
   text: string;
   imageDataUrl: string;
   imageDataUrls?: string[];
+  linkUrl?: string;
   sourceType: RecipeSourceType;
   createdAt: number;
   updatedAt: number;
