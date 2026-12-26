@@ -5,9 +5,17 @@ export interface Recipe {
   title: string;
   text: string;
   imageDataUrl: string;
+  imageDataUrls?: string[];
   sourceType: RecipeSourceType;
   createdAt: number;
   updatedAt: number;
+}
+
+export function getRecipeImages(recipe: Recipe): string[] {
+  if (Array.isArray(recipe.imageDataUrls) && recipe.imageDataUrls.length > 0) {
+    return recipe.imageDataUrls.filter(Boolean);
+  }
+  return recipe.imageDataUrl ? [recipe.imageDataUrl] : [];
 }
 
 const DB_NAME = 'recepti-kuharica-db';

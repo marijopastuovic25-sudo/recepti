@@ -352,20 +352,28 @@ export async function parseDigitalRecipeFile(
       const now = Date.now();
       const imported: Recipe[] = parsed
         .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-        .map((item) => ({
-          id: typeof item.id === 'string' && item.id ? item.id : createRecipeId(),
-          title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Uvezeni recept',
-          text: typeof item.text === 'string' ? item.text.trim() : '',
-          imageDataUrl: typeof item.imageDataUrl === 'string' ? item.imageDataUrl : '',
-          sourceType: (item.sourceType === 'camera' ||
-          item.sourceType === 'upload' ||
-          item.sourceType === 'voice' ||
-          item.sourceType === 'manual'
-            ? item.sourceType
-            : 'upload') as RecipeSourceType,
-          createdAt: typeof item.createdAt === 'number' ? item.createdAt : now,
-          updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : now,
-        }))
+        .map((item) => {
+          const imgs = Array.isArray(item.imageDataUrls)
+            ? item.imageDataUrls.filter((s): s is string => typeof s === 'string' && Boolean(s))
+            : [];
+          const singleImg = typeof item.imageDataUrl === 'string' ? item.imageDataUrl : '';
+          const allImgs = imgs.length > 0 ? imgs : singleImg ? [singleImg] : [];
+          return {
+            id: typeof item.id === 'string' && item.id ? item.id : createRecipeId(),
+            title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Uvezeni recept',
+            text: typeof item.text === 'string' ? item.text.trim() : '',
+            imageDataUrl: allImgs[0] ?? '',
+            imageDataUrls: allImgs,
+            sourceType: (item.sourceType === 'camera' ||
+            item.sourceType === 'upload' ||
+            item.sourceType === 'voice' ||
+            item.sourceType === 'manual'
+              ? item.sourceType
+              : 'upload') as RecipeSourceType,
+            createdAt: typeof item.createdAt === 'number' ? item.createdAt : now,
+            updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : now,
+          };
+        })
         .filter((r) => r.title || r.text || r.imageDataUrl);
 
       if (imported.length === 1) {

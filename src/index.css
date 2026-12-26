@@ -1623,8 +1623,9 @@ body {
 .voice-hero-sub {
   font-size: 0.9rem;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.4;
   opacity: 0.95;
+  white-space: pre-line;
 }
 
 .voice-hero-hint {
@@ -1894,6 +1895,56 @@ body {
 
 .large-recipes .recipe-card-title {
   font-size: 1.6rem;
+}
+
+/* Multi-screenshot gallery inside form & saved cards */
+.attached-photos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.attached-photo-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: #fffdf7;
+  border: 1px solid rgba(196, 128, 86, 0.28);
+}
+
+.attached-photo-tile-thumb {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+}
+
+.attached-photo-tile-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.recipe-photos-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+  max-width: 260px;
+}
+
+.recipe-photos-gallery.is-single {
+  max-width: none;
+}
+
+.recipe-photos-gallery:not(.is-single) .recipe-photo-card img {
+  width: 112px;
+  height: 130px;
 }
 
 /* Mobile Responsive */

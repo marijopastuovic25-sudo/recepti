@@ -5,6 +5,8 @@ import {
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Download,
@@ -27,7 +29,6 @@ import {
   Trash2,
   Type,
   Undo2,
-  Video,
   Wand2,
   X,
   ZoomIn,
@@ -38,6 +39,7 @@ import {
   croatianCollator,
   deleteRecipe,
   getAllRecipes,
+  getRecipeImages,
   getRecipeInitial,
   importManyRecipes,
   saveRecipe,
@@ -90,7 +92,6 @@ interface SpeechRecognitionInstance {
 type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
 type DictationTarget = 'auto' | 'title' | 'body';
 
-const QUICK_INSERT_TOKENS = ['• ', '- ', '°C', 'g', 'ml', 'žlica', 'č', 'ć', 'ž', 'š', 'đ'];
 const PUBLIC_APP_URL = 'https://marijopastuovic25-sudo.github.io/recepti/';
 
 function getShareUrl(): string {
@@ -131,7 +132,7 @@ export default function App() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
-  const [imageDataUrl, setImageDataUrl] = useState('');
+  const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
   const [sourceType, setSourceType] = useState<RecipeSourceType>('voice');
   const [previousDraft, setPreviousDraft] = useState<{ title: string; text: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -180,16 +181,10 @@ export default function App() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Modals & PWA install
-  const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{ images: string[]; index: number; title: string } | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-
-  // Live webcam modal (strictly photo attachment, zero OCR)
-  const [showWebcam, setShowWebcam] = useState(false);
-  const [webcamError, setWebcamError] = useState<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -236,60 +231,6 @@ export default function App() {
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, [showToast]);
-
-  // Stop webcam cleanly
-  const stopWebcam = useCallback(() => {
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
-      }
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!showWebcam) {
-      stopWebcam();
-      return;
-    }
-    let cancelled = false;
-    setWebcamError(null);
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setWebcamError('Kamera uživo nije podržana u ovom pregledniku. Koristi gumb „Uslikaj stranicu kamerom”.');
-      return;
-    }
-
-    navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false,
-      })
-      .then((stream) => {
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play();
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setWebcamError('Nije odobren pristup kameri ili kamera nije dostupna na uređaju.');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-      stopWebcam();
-    };
-  }, [showWebcam, stopWebcam]);
 
   // Voice Dictation Controller (Android-safe single-utterance auto-restart loop)
   const stopDictation = useCallback(() => {
@@ -491,7 +432,7 @@ export default function App() {
     setEditingId(null);
     setTitle('');
     setText('');
-    setImageDataUrl('');
+    setImageDataUrls([]);
     setSourceType('voice');
     setPreviousDraft(null);
     setVoiceError(null);
@@ -501,74 +442,69 @@ export default function App() {
     if (digitalInputRef.current) digitalInputRef.current.value = '';
   };
 
-  // Photo attachment ONLY (zero OCR!)
-  const attachNotebookPhoto = useCallback(
-    async (source: File | Blob | string, rotationDeg = 0) => {
+  // Multi-photo / screenshot attachment ONLY (zero OCR!)
+  const appendNotebookPhotos = useCallback(
+    async (files: File[] | FileList) => {
+      const list = Array.from(files);
+      if (!list.length) return;
       setStatusMessage(null);
-      setFileProgress({ stage: 'Prilažem sliku stranice iz bilježnice...', percent: 50 });
+      setFileProgress({
+        stage: list.length > 1 ? `Prilažem ${list.length} slika uz recept...` : 'Prilažem sliku uz recept...',
+        percent: 30,
+      });
       try {
-        const compressed = await compressNotebookImage(source, rotationDeg);
-        setImageDataUrl(compressed);
+        const compressedList: string[] = [];
+        for (let i = 0; i < list.length; i++) {
+          setFileProgress({
+            stage: `Obrađujem sliku ${i + 1} od ${list.length}...`,
+            percent: Math.round(((i + 0.5) / list.length) * 100),
+          });
+          const compressed = await compressNotebookImage(list[i], 0);
+          compressedList.push(compressed);
+        }
+        setImageDataUrls((prev) => [...prev, ...compressedList]);
         if (!titleRef.current.trim() && !textRef.current.trim()) {
           setSourceType('camera');
         }
         showToast(
           'success',
-          rotationDeg !== 0
-            ? 'Slika je zakrenuta.'
-            : 'Slika stranice iz bilježnice je priložena uz recept! (Bez pretvaranja u tekst.)'
+          compressedList.length > 1
+            ? `Priloženo je ${compressedList.length} slika uz ovaj recept!`
+            : 'Slika stranice iz bilježnice je priložena uz recept!'
         );
       } catch (err) {
         showToast('error', err instanceof Error ? err.message : 'Nije moguće učitati odabranu sliku.');
       } finally {
-        setTimeout(() => setFileProgress(null), 700);
+        setTimeout(() => setFileProgress(null), 600);
       }
     },
     [showToast]
   );
 
   const handlePhotoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    await attachNotebookPhoto(file, 0);
+    if (e.target.files?.length) {
+      await appendNotebookPhotos(e.target.files);
+    }
     e.target.value = '';
   };
 
-  const handleCaptureFromWebcam = async () => {
-    const video = videoRef.current;
-    if (!video || video.videoWidth === 0) return;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-    setShowWebcam(false);
-    await attachNotebookPhoto(dataUrl, 0);
-  };
-
-  const handleRotatePhoto = async () => {
-    if (!imageDataUrl) return;
-    await attachNotebookPhoto(imageDataUrl, 90);
-  };
-
-  // Editing toolbar helpers
-  const handleInsertToken = (token: string) => {
-    const el = textInputRef.current;
-    if (!el) {
-      setText((prev) => `${prev}${token}`);
-      return;
+  const handleRotatePhotoAt = async (index: number) => {
+    const src = imageDataUrls[index];
+    if (!src) return;
+    setFileProgress({ stage: 'Zakrećem sliku...', percent: 50 });
+    try {
+      const rotated = await compressNotebookImage(src, 90);
+      setImageDataUrls((prev) => prev.map((item, idx) => (idx === index ? rotated : item)));
+      showToast('success', 'Slika je zakrenuta.');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Zakretanje slike nije uspjelo.');
+    } finally {
+      setTimeout(() => setFileProgress(null), 500);
     }
-    const start = el.selectionStart ?? text.length;
-    const end = el.selectionEnd ?? text.length;
-    const nextValue = `${text.slice(0, start)}${token}${text.slice(end)}`;
-    setText(nextValue);
-    requestAnimationFrame(() => {
-      el.focus();
-      const pos = start + token.length;
-      el.setSelectionRange(pos, pos);
-    });
+  };
+
+  const handleRemovePhotoAt = (index: number) => {
+    setImageDataUrls((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handlePolishText = () => {
@@ -607,7 +543,7 @@ export default function App() {
     showToast('success', 'Vraćen je tvoj prethodni tekst.');
   };
 
-  // Digital file import (.docx, .txt, .md, .html, .json, or image attach-only)
+  // Digital file import (.docx, .txt, .md, .html, .json, or image screenshots attach-only)
   const handleDigitalFiles = useCallback(
     async (fileList: FileList | File[]) => {
       const files = Array.from(fileList);
@@ -615,13 +551,14 @@ export default function App() {
       setStatusMessage(null);
 
       try {
+        // If all dropped/picked files are images, attach ALL of them to the same recipe!
+        if (files.every((f) => isImageFile(f))) {
+          await appendNotebookPhotos(files);
+          return;
+        }
+
         if (files.length === 1) {
           const singleFile = files[0];
-          if (isImageFile(singleFile)) {
-            await attachNotebookPhoto(singleFile, 0);
-            return;
-          }
-
           const parsed = await parseDigitalRecipeFile(singleFile, setFileProgress);
           if (parsed.importedRecipes && parsed.importedRecipes.length > 0) {
             const count = await importManyRecipes(parsed.importedRecipes);
@@ -630,7 +567,9 @@ export default function App() {
           } else {
             setTitle(parsed.title);
             setText(parsed.text);
-            if (parsed.imageDataUrl) setImageDataUrl(parsed.imageDataUrl);
+            if (parsed.imageDataUrl) {
+              setImageDataUrls((prev) => [...prev, parsed.imageDataUrl]);
+            }
             setSourceType(parsed.sourceType);
             showToast('success', 'Digitalni recept je učitan u obrazac. Slobodno izmijeni naslov ili tekst pa spremi!');
             formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -638,7 +577,7 @@ export default function App() {
           return;
         }
 
-        // Multiple files imported at once
+        // Multiple mixed digital files imported at once
         const batch: Recipe[] = [];
         const now = Date.now();
         for (let i = 0; i < files.length; i++) {
@@ -651,11 +590,13 @@ export default function App() {
           if (parsed.importedRecipes?.length) {
             batch.push(...parsed.importedRecipes);
           } else if (parsed.title || parsed.text || parsed.imageDataUrl) {
+            const imgs = parsed.imageDataUrl ? [parsed.imageDataUrl] : [];
             batch.push({
               id: createRecipeId(),
               title: parsed.title || f.name.replace(/\.[^.]+$/, ''),
               text: parsed.text,
-              imageDataUrl: parsed.imageDataUrl,
+              imageDataUrl: imgs[0] ?? '',
+              imageDataUrls: imgs,
               sourceType: parsed.sourceType,
               createdAt: now + i,
               updatedAt: now + i,
@@ -674,7 +615,7 @@ export default function App() {
         if (digitalInputRef.current) digitalInputRef.current.value = '';
       }
     },
-    [attachNotebookPhoto, loadRecipes, showToast]
+    [appendNotebookPhotos, loadRecipes, showToast]
   );
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
@@ -698,7 +639,7 @@ export default function App() {
       titleInputRef.current?.focus();
       return;
     }
-    if (!cleanText && !imageDataUrl) {
+    if (!cleanText && imageDataUrls.length === 0) {
       showToast('error', 'Izdiktiraj/upiši tekst recepta ili priloži sliku iz bilježnice.');
       return;
     }
@@ -711,7 +652,8 @@ export default function App() {
         id: existing?.id ?? createRecipeId(),
         title: cleanTitle,
         text: cleanText,
-        imageDataUrl,
+        imageDataUrl: imageDataUrls[0] ?? '',
+        imageDataUrls: [...imageDataUrls],
         sourceType,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
@@ -742,7 +684,7 @@ export default function App() {
     setEditingId(recipe.id);
     setTitle(recipe.title);
     setText(recipe.text);
-    setImageDataUrl(recipe.imageDataUrl);
+    setImageDataUrls(getRecipeImages(recipe));
     setSourceType(recipe.sourceType);
     setPreviousDraft(null);
     setStatusMessage(null);
@@ -879,7 +821,7 @@ export default function App() {
   };
 
   const handleShareSingleRecipe = async (recipe: Recipe) => {
-    const content = `${recipe.title}\n\n${recipe.text}\n\n— Spremljeno u aplikaciji Recepti: ${shareUrl}`;
+    const content = `🥣🍳【RE】Recepti\n\n${recipe.title}\n\n${recipe.text}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: recipe.title, text: content });
@@ -889,7 +831,7 @@ export default function App() {
       }
     }
     await copyToClipboard(content, recipe.id);
-    showToast('success', `Tekst recepta „${recipe.title}” je kopiran — spreman za WhatsApp, Viber ili e-mail!`);
+    showToast('success', `Recept „${recipe.title}” je kopiran — spreman za WhatsApp, Viber ili e-mail!`);
   };
 
   const handleTriggerInstall = async () => {
@@ -982,7 +924,7 @@ export default function App() {
                   <span className="voice-hero-sub">
                     {activeDictation === 'auto'
                       ? 'Slobodno govori recept naglas — tekst se odmah upisuje ispod'
-                      : 'Prvo reci naslov, zatim sastojke i pripremu — automatski se pretvara u digitalni zapis'}
+                      : 'Prvo reci:\n- naslov\n- sastojke\n- pripremu.'}
                   </span>
                 </span>
               </button>
@@ -1105,28 +1047,14 @@ export default function App() {
                 </div>
               </div>
 
-              {/* 2. Smaller-font Editable Recipe Text */}
+              {/* 2. Editable Recipe Text */}
               <div className="field-group">
                 <label className="field-label" htmlFor="recipe-text-input">
                   <span>2. Tekst recepta (sastojci i priprema)</span>
-                  <span className="field-hint">Manji font · slobodno uredi ili dopiši</span>
+                  <span className="field-hint">Slobodno uredi ili dopiši</span>
                 </label>
 
                 <div className="editor-toolbar" aria-label="Pomoćni alati za uređivanje teksta">
-                  <div className="toolbar-group">
-                    {QUICK_INSERT_TOKENS.map((token) => (
-                      <button
-                        key={token}
-                        type="button"
-                        className="insert-pill"
-                        onClick={() => handleInsertToken(token)}
-                        title={`Umetni „${token}”`}
-                      >
-                        {token.trim()}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="toolbar-divider" aria-hidden="true" />
                   <div className="toolbar-group">
                     <button
                       id="dictate-btn"
@@ -1198,7 +1126,7 @@ export default function App() {
                 />
               </div>
 
-              {/* 3. Optional Notebook Photo Attachment (Camera strictly attaches photo — NO OCR!) */}
+              {/* 3. Optional Multi-Photo / Screenshot Attachment (Camera strictly attaches photo — NO OCR!) */}
               <div className="photo-attach-panel" id="photo-attach-panel">
                 <div className="photo-attach-header">
                   <div>
@@ -1207,7 +1135,7 @@ export default function App() {
                       3. Slika stranice iz bilježnice (po želji)
                     </p>
                     <p className="photo-attach-sub">
-                      Uslikaj ili dodaj fotografiju rukopisa da ostane trajno priložena uz ovaj digitalni recept (slika se ne pretvara u tekst).
+                      Uslikaj ili dodaj jednu ili više slika / screenshotova kako bi ostali trajno priloženi uz ovaj recept.
                     </p>
                   </div>
                 </div>
@@ -1227,105 +1155,96 @@ export default function App() {
                   className="visually-hidden-input"
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={(e) => void handlePhotoFileChange(e)}
                 />
 
-                {imageDataUrl ? (
-                  <div className="attached-photo-card">
-                    <button
-                      type="button"
-                      className="photo-preview-thumb-btn"
-                      onClick={() =>
-                        setLightboxImage({
-                          src: imageDataUrl,
-                          title: title.trim() || 'Slika iz bilježnice',
-                        })
-                      }
-                      title="Povećaj priloženu sliku"
-                    >
-                      <img
-                        src={imageDataUrl}
-                        alt="Priložena stranica rukopisa iz papirnate bilježnice"
-                        className="photo-preview-thumb"
-                      />
-                    </button>
-                    <div className="photo-preview-meta">
-                      <p className="photo-preview-label">Slika je priložena uz recept</p>
-                      <p className="photo-preview-sub">
-                        Ostat će spremljena zajedno s naslovom i tekstom recepta.
-                      </p>
-                      <div className="photo-preview-actions">
+                {imageDataUrls.length > 0 && (
+                  <div className="attached-photos-grid" id="attached-photos-grid">
+                    {imageDataUrls.map((src, idx) => (
+                      <div key={`${idx}-${src.slice(0, 32)}`} className="attached-photo-tile">
                         <button
                           type="button"
-                          className="btn btn-soft btn-sm"
-                          onClick={() => void handleRotatePhoto()}
-                        >
-                          <RotateCw size={14} />
-                          Zakreni 90°
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-sm"
+                          className="photo-preview-thumb-btn"
+                          style={{ width: '100%' }}
                           onClick={() =>
-                            setLightboxImage({
-                              src: imageDataUrl,
+                            setLightbox({
+                              images: imageDataUrls,
+                              index: idx,
                               title: title.trim() || 'Slika iz bilježnice',
                             })
                           }
+                          title={`Povećaj sliku ${idx + 1}`}
                         >
-                          <ZoomIn size={14} />
-                          Povećaj
+                          <img
+                            src={src}
+                            alt={`Priložena slika ${idx + 1}`}
+                            className="attached-photo-tile-thumb"
+                          />
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-honey btn-sm"
-                          onClick={() => cameraInputRef.current?.click()}
-                        >
-                          <Camera size={14} />
-                          Zamijeni sliku
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger-soft btn-sm"
-                          onClick={() => setImageDataUrl('')}
-                        >
-                          <Trash2 size={14} />
-                          Ukloni sliku
-                        </button>
+                        <div className="attached-photo-tile-actions">
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            style={{ minHeight: 30, padding: '4px 8px' }}
+                            onClick={() => void handleRotatePhotoAt(idx)}
+                            title="Zakreni 90°"
+                            aria-label={`Zakreni sliku ${idx + 1} za 90 stupnjeva`}
+                          >
+                            <RotateCw size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            style={{ minHeight: 30, padding: '4px 8px' }}
+                            onClick={() =>
+                              setLightbox({
+                                images: imageDataUrls,
+                                index: idx,
+                                title: title.trim() || 'Slika iz bilježnice',
+                              })
+                            }
+                            title="Povećaj"
+                            aria-label={`Povećaj sliku ${idx + 1}`}
+                          >
+                            <ZoomIn size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger-soft btn-sm"
+                            style={{ minHeight: 30, padding: '4px 8px' }}
+                            onClick={() => handleRemovePhotoAt(idx)}
+                            title="Ukloni"
+                            aria-label={`Ukloni sliku ${idx + 1}`}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="photo-attach-buttons">
-                    <label
-                      id="camera-capture-label"
-                      htmlFor="camera-file-input"
-                      className="btn btn-soft btn-sm"
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <Camera size={16} style={{ color: 'var(--terracotta)' }} />
-                      Uslikaj stranicu kamerom
-                    </label>
-                    <button
-                      id="gallery-attach-btn"
-                      type="button"
-                      className="btn btn-soft btn-sm"
-                      onClick={() => galleryInputRef.current?.click()}
-                    >
-                      <ImageIcon size={16} style={{ color: 'var(--honey-dark)' }} />
-                      Odaberi sliku iz mobitela
-                    </button>
-                    <button
-                      id="live-webcam-btn"
-                      type="button"
-                      className="btn btn-soft btn-sm"
-                      onClick={() => setShowWebcam(true)}
-                    >
-                      <Video size={16} style={{ color: 'var(--cocoa-soft)' }} />
-                      Kamera uživo
-                    </button>
+                    ))}
                   </div>
                 )}
+
+                <div className="photo-attach-buttons">
+                  <label
+                    id="camera-capture-label"
+                    htmlFor="camera-file-input"
+                    className="btn btn-soft btn-sm"
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <Camera size={16} style={{ color: 'var(--terracotta)' }} />
+                    Uslikaj stranicu
+                  </label>
+                  <button
+                    id="gallery-attach-btn"
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => galleryInputRef.current?.click()}
+                  >
+                    <ImageIcon size={16} style={{ color: 'var(--honey-dark)' }} />
+                    {imageDataUrls.length > 0 ? 'Dodaj još slika iz mobitela' : 'Odaberi sliku iz mobitela'}
+                  </button>
+                </div>
               </div>
 
               <div className="form-actions">
@@ -1339,7 +1258,7 @@ export default function App() {
                   {editingId ? 'Spremi promjene' : 'Spremi recept'}
                 </button>
 
-                {(title || text || imageDataUrl || editingId) && (
+                {(title || text || imageDataUrls.length > 0 || editingId) && (
                   <button
                     id="clear-form-btn"
                     type="button"
@@ -1519,6 +1438,7 @@ export default function App() {
                     const isLong = recipe.text.split('\n').length > 6 || recipe.text.length > 340;
                     const initial = getRecipeInitial(recipe.title);
                     const isRenamingInline = inlineEditTitleId === recipe.id;
+                    const recipeImages = getRecipeImages(recipe);
 
                     return (
                       <article key={recipe.id} className="recipe-card" data-recipe-title={recipe.title}>
@@ -1589,7 +1509,7 @@ export default function App() {
                                 <span className="source-badge">
                                   {recipe.sourceType === 'voice' ? (
                                     <Mic size={12} />
-                                  ) : recipe.imageDataUrl ? (
+                                  ) : recipeImages.length > 0 ? (
                                     <ImageIcon size={12} />
                                   ) : (
                                     <FileText size={12} />
@@ -1611,24 +1531,37 @@ export default function App() {
                             {recipe.text || '(Recept je spremljen sa slikom iz bilježnice.)'}
                           </p>
 
-                          {recipe.imageDataUrl && (
-                            <button
-                              type="button"
-                              className="recipe-photo-card"
-                              onClick={() =>
-                                setLightboxImage({ src: recipe.imageDataUrl, title: recipe.title })
-                              }
-                              title="Otvori sliku iz bilježnice"
+                          {recipeImages.length > 0 && (
+                            <div
+                              className={`recipe-photos-gallery ${
+                                recipeImages.length === 1 ? 'is-single' : ''
+                              }`}
                             >
-                              <img
-                                src={recipe.imageDataUrl}
-                                alt={`Slika stranice recepta ${recipe.title}`}
-                              />
-                              <span className="recipe-photo-caption">
-                                <ZoomIn size={12} />
-                                Bilježnica
-                              </span>
-                            </button>
+                              {recipeImages.map((imgSrc, imgIdx) => (
+                                <button
+                                  key={`${recipe.id}-img-${imgIdx}`}
+                                  type="button"
+                                  className="recipe-photo-card"
+                                  onClick={() =>
+                                    setLightbox({
+                                      images: recipeImages,
+                                      index: imgIdx,
+                                      title: recipe.title,
+                                    })
+                                  }
+                                  title="Otvori sliku iz bilježnice"
+                                >
+                                  <img
+                                    src={imgSrc}
+                                    alt={`Slika ${imgIdx + 1} recepta ${recipe.title}`}
+                                  />
+                                  <span className="recipe-photo-caption">
+                                    <ZoomIn size={12} />
+                                    {recipeImages.length > 1 ? `Slika ${imgIdx + 1}` : 'Bilježnica'}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
                           )}
                         </div>
 
@@ -1818,81 +1751,73 @@ export default function App() {
         </div>
       )}
 
-      {/* Notebook Photo Lightbox */}
-      {lightboxImage && (
+      {/* Multi-Image Notebook Photo Lightbox */}
+      {lightbox && (
         <div
           className="modal-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Slika stranice iz bilježnice"
-          onClick={() => setLightboxImage(null)}
+          onClick={() => setLightbox(null)}
         >
           <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
-            <img src={lightboxImage.src} alt={lightboxImage.title} className="lightbox-img" />
+            <img
+              src={lightbox.images[lightbox.index]}
+              alt={`${lightbox.title} (${lightbox.index + 1}/${lightbox.images.length})`}
+              className="lightbox-img"
+            />
             <div className="lightbox-bar">
-              <span>{lightboxImage.title}</span>
+              {lightbox.images.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() =>
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index: (prev.index - 1 + prev.images.length) % prev.images.length,
+                          }
+                        : null
+                    )
+                  }
+                  aria-label="Prethodna slika"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+              )}
+              <span>
+                {lightbox.title}
+                {lightbox.images.length > 1
+                  ? ` (${lightbox.index + 1}/${lightbox.images.length})`
+                  : ''}
+              </span>
+              {lightbox.images.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() =>
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index: (prev.index + 1) % prev.images.length,
+                          }
+                        : null
+                    )
+                  }
+                  aria-label="Sljedeća slika"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-soft btn-sm"
-                onClick={() => setLightboxImage(null)}
+                onClick={() => setLightbox(null)}
               >
                 <X size={15} />
                 Zatvori
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Live Webcam Viewfinder Modal (Photo Attach Only — No OCR) */}
-      {showWebcam && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Kamera uživo"
-          onClick={() => setShowWebcam(false)}
-        >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Uslikaj stranicu za prilog</h3>
-              <button
-                type="button"
-                className="icon-close-btn"
-                onClick={() => setShowWebcam(false)}
-                aria-label="Zatvori kameru"
-              >
-                <X size={19} />
-              </button>
-            </div>
-
-            {webcamError ? (
-              <div className="alert-banner alert-error" role="alert">
-                <X size={18} />
-                <span>{webcamError}</span>
-              </div>
-            ) : (
-              <div className="webcam-video-wrap">
-                <video ref={videoRef} className="webcam-video" playsInline muted />
-              </div>
-            )}
-
-            <div className="form-actions" style={{ marginTop: 0 }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleCaptureFromWebcam()}
-                disabled={Boolean(webcamError)}
-              >
-                <Camera size={18} />
-                Priloži ovu sliku
-              </button>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                onClick={() => setShowWebcam(false)}
-              >
-                Odustani
               </button>
             </div>
           </div>
