@@ -25,7 +25,6 @@ import {
   Send,
   Share2,
   Smartphone,
-  Sparkles,
   Trash2,
   Type,
   Undo2,
@@ -504,21 +503,6 @@ export default function App() {
 
   const handleRemovePhotoAt = (index: number) => {
     setImageDataUrls((prev) => prev.filter((_, idx) => idx !== index));
-  };
-
-  const handleStructureCurrentText = () => {
-    if (!text.trim()) {
-      showToast('error', 'Prvo izdiktiraj ili upiši tekst recepta prije slaganja u strukturu.');
-      return;
-    }
-    setPreviousDraft({ title, text });
-    // Preserve custom user title if already set
-    const structured = structureSpokenCroatianRecipe(text, title, false);
-    if (!title.trim() && structured.title) {
-      setTitle(structured.title);
-    }
-    setText(structured.text);
-    showToast('success', 'Tekst je složen u uredan zapis (Sastojci i Priprema)!');
   };
 
   const handleUndoDraft = () => {
@@ -1051,16 +1035,6 @@ export default function App() {
                     >
                       {activeDictation === 'body' ? <MicOff size={13} /> : <Mic size={13} />}
                       {activeDictation === 'body' ? 'Zaustavi' : 'Diktiraj u tekst'}
-                    </button>
-                    <button
-                      id="structure-text-btn"
-                      type="button"
-                      className="btn btn-honey btn-sm"
-                      style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
-                      onClick={handleStructureCurrentText}
-                    >
-                      <Sparkles size={13} />
-                      Posloži u strukturu
                     </button>
                     {previousDraft && (
                       <button
