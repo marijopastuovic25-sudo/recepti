@@ -807,7 +807,7 @@ export default function App() {
   };
 
   const handleShareSingleRecipe = async (recipe: Recipe) => {
-    const content = `${recipe.title}\n\n${recipe.text}`;
+    const content = `Recepti — Moja kuhinjska bilježnica\n${shareUrl}\n\n${recipe.title}\n\n${recipe.text}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: recipe.title, text: content });
