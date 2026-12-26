@@ -84,13 +84,13 @@ body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 14px 18px;
-  margin-bottom: 18px;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
   background: rgba(255, 253, 247, 0.93);
   backdrop-filter: blur(8px);
   border: 1.5px solid var(--border-warm);
-  border-radius: 26px;
+  border-radius: 22px;
   box-shadow: var(--shadow-soft);
 }
 
@@ -1945,6 +1945,132 @@ body {
 .recipe-photos-gallery:not(.is-single) .recipe-photo-card img {
   width: 112px;
   height: 130px;
+}
+
+/* =========================================================
+   v6 Compact Spacing, 3-Step Font Size & Ingredient Icons
+   ========================================================= */
+
+.kitchen-card {
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.section-heading {
+  margin-bottom: 10px;
+}
+
+.voice-hero-panel {
+  margin-bottom: 12px;
+}
+
+.voice-hero-btn {
+  padding: 14px 16px;
+  gap: 12px;
+}
+
+.voice-hero-hint {
+  margin-top: 6px;
+}
+
+.notebook-form {
+  padding: 14px 14px 14px 22px;
+}
+
+.field-group {
+  margin-bottom: 10px;
+}
+
+.notebook-textarea {
+  min-height: 165px;
+}
+
+.form-actions {
+  margin-top: 10px;
+}
+
+.digital-import-strip {
+  margin-top: 10px;
+  padding: 9px 12px;
+}
+
+.kitchen-divider {
+  margin: 16px 0 12px;
+}
+
+.recipes-toolbar {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.alphabet-bar {
+  margin-bottom: 12px;
+  padding: 7px 10px;
+}
+
+.recipes-list {
+  gap: 10px;
+}
+
+.recipe-card {
+  padding: 12px 14px 10px 22px;
+}
+
+.recipe-card-header {
+  margin-bottom: 6px;
+}
+
+.recipe-card-footer {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+/* 3rd Font-Size Step (Još veća slova) */
+.xlarge-recipes .recipe-card-title {
+  font-size: 1.82rem;
+}
+
+.xlarge-recipes .recipe-text-sheet {
+  font-size: 1.52rem;
+  line-height: 2.38rem;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(2.38rem - 1px),
+    rgba(196, 128, 86, 0.18) calc(2.38rem - 1px),
+    rgba(196, 128, 86, 0.18) 2.38rem
+  );
+}
+
+/* Custom Generated Ingredient Mini-Icons Row (below recipe text) */
+.ingredient-icons-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(196, 128, 86, 0.24);
+}
+
+.ingredient-icon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 5px;
+  border-radius: 999px;
+  background: #fdf6e9;
+  border: 1px solid rgba(196, 128, 86, 0.26);
+  color: var(--cocoa-soft);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.ingredient-icon-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  display: block;
 }
 
 /* Mobile Responsive */

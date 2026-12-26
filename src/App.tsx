@@ -58,6 +58,7 @@ import {
   formatSpokenChunkForBody,
   structureSpokenCroatianRecipe,
 } from './utils/voiceRecipe';
+import { extractMatchedIngredientIcons } from './utils/ingredientIcons';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -176,7 +177,7 @@ export default function App() {
   // Saved recipes view state
   const [searchQuery, setSearchQuery] = useState('');
   const [activeLetter, setActiveLetter] = useState<string>('ALL');
-  const [largeFont, setLargeFont] = useState(false);
+  const [fontScale, setFontScale] = useState<0 | 1 | 2>(0);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -821,7 +822,7 @@ export default function App() {
   };
 
   const handleShareSingleRecipe = async (recipe: Recipe) => {
-    const content = `🥣🍳【RE】Recepti\n\n${recipe.title}\n\n${recipe.text}`;
+    const content = `${recipe.title}\n\n${recipe.text}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: recipe.title, text: content });
@@ -1322,7 +1323,11 @@ export default function App() {
             {/* Saved Alphabetical Recipes Section directly below on the same card */}
             <div className="kitchen-divider">Moji spremljeni recepti</div>
 
-            <div className={largeFont ? 'large-recipes' : ''}>
+            <div
+              className={
+                fontScale === 1 ? 'large-recipes' : fontScale === 2 ? 'xlarge-recipes' : ''
+              }
+            >
               <div className="section-heading">
                 <h2>
                   <BookOpen size={22} />
@@ -1366,11 +1371,15 @@ export default function App() {
                     <button
                       id="toggle-large-font-btn"
                       type="button"
-                      className={`btn btn-sm ${largeFont ? 'btn-honey' : 'btn-soft'}`}
-                      onClick={() => setLargeFont((v) => !v)}
+                      className={`btn btn-sm ${fontScale > 0 ? 'btn-honey' : 'btn-soft'}`}
+                      onClick={() => setFontScale((v) => ((v + 1) % 3) as 0 | 1 | 2)}
                     >
                       <Type size={16} />
-                      {largeFont ? 'Normalna slova' : 'Veća slova'}
+                      {fontScale === 0
+                        ? 'Veća slova'
+                        : fontScale === 1
+                        ? 'Još veća slova'
+                        : 'Normalna slova'}
                     </button>
 
                     <button
@@ -1564,6 +1573,28 @@ export default function App() {
                             </div>
                           )}
                         </div>
+
+                        {(() => {
+                          const ingredientIcons = extractMatchedIngredientIcons(recipe.title, recipe.text);
+                          if (!ingredientIcons.length) return null;
+                          return (
+                            <div className="ingredient-icons-row" aria-label="Sastojci u receptu">
+                              {ingredientIcons.map((ing) => (
+                                <span key={ing.id} className="ingredient-icon-chip" title={ing.label}>
+                                  <img
+                                    src={ing.src}
+                                    alt={ing.label}
+                                    className="ingredient-icon-img"
+                                    width={28}
+                                    height={28}
+                                    loading="lazy"
+                                  />
+                                  <span>{ing.label}</span>
+                                </span>
+                              ))}
+                            </div>
+                          );
+                        })()}
 
                         <div className="recipe-card-footer">
                           <div className="recipe-footer-left">
