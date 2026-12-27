@@ -300,7 +300,12 @@ export default function App() {
     }
 
     // target === 'auto': smartly route Title first, then Recipe Body
-    const combinedRaw = autoSessionRawRef.current ? `${autoSessionRawRef.current} ${spoken}` : spoken;
+    const prevRaw = autoSessionRawRef.current;
+    const inIngredientsPhase =
+      /\b(?:potrebni\s+)?sastojci\b/i.test(prevRaw) &&
+      !/\b(?:način\s+pripreme|nacin\s+pripreme|postupak(?:\s+pripreme)?|priprema)\b/i.test(prevRaw);
+    const joinSep = prevRaw ? (inIngredientsPhase ? '\n' : ' ') : '';
+    const combinedRaw = prevRaw ? `${prevRaw}${joinSep}${spoken}` : spoken;
     autoSessionRawRef.current = combinedRaw;
 
     const hasStructureKeywords = /\b(?:potrebni\s+)?sastojci\b|\b(?:način\s+pripreme|nacin\s+pripreme|postupak(?:\s+pripreme)?|priprema)\b/i.test(
@@ -372,7 +377,7 @@ export default function App() {
         autoSessionRawRef.current = '';
       }
 
-      // Single utterance for quick title replacement; continuous auto-restart loop for auto & body
+      // Single utterance for quick title replacement; continuous mode for auto & body (no constant beep-beep on pauses)
       const shouldLoop = target !== 'title';
       wantsVoiceLoopRef.current = shouldLoop;
       setActiveDictation(target);
@@ -380,25 +385,32 @@ export default function App() {
       const launchUtterance = () => {
         const rec = new Ctor();
         rec.lang = 'hr-HR';
-        rec.continuous = false;
+        rec.continuous = shouldLoop;
         rec.interimResults = true;
 
-        let localFinal = '';
+        let lastProcessedFinalIndex = -1;
 
         rec.onresult = (event) => {
           let interimPiece = '';
-          const startIdx = event.resultIndex ?? 0;
+          let finalBatch = '';
+          const startIdx = Math.max(0, event.resultIndex ?? 0);
           for (let i = startIdx; i < event.results.length; i++) {
             const item = event.results[i];
             const chunk = item?.[0]?.transcript?.trim() ?? '';
             if (!chunk) continue;
             if (item.isFinal) {
-              localFinal = localFinal ? `${localFinal} ${chunk}` : chunk;
+              if (i > lastProcessedFinalIndex) {
+                lastProcessedFinalIndex = i;
+                finalBatch = finalBatch ? `${finalBatch} ${chunk}` : chunk;
+              }
             } else {
               interimPiece = interimPiece ? `${interimPiece} ${chunk}` : chunk;
             }
           }
           setVoiceInterim(interimPiece);
+          if (finalBatch.trim()) {
+            applyFinalizedUtterance(finalBatch.trim(), target);
+          }
         };
 
         rec.onerror = (event) => {
@@ -417,9 +429,6 @@ export default function App() {
         };
 
         rec.onend = () => {
-          if (localFinal.trim()) {
-            applyFinalizedUtterance(localFinal.trim(), target);
-          }
           setVoiceInterim('');
 
           if (shouldLoop && wantsVoiceLoopRef.current) {
@@ -432,7 +441,7 @@ export default function App() {
                   setActiveDictation(null);
                 }
               }
-            }, 120);
+            }, 600);
           } else {
             wantsVoiceLoopRef.current = false;
             setActiveDictation(null);

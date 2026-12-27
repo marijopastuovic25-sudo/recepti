@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recepti-pwa-v12';
+const CACHE_NAME = 'recepti-pwa-v13';
 const APP_SHELL = [
   './',
   './index.html',

@@ -102,8 +102,31 @@ const HR_THOUSANDS: Record<string, number> = {
 export function convertCroatianSpokenNumbersToDigits(input: string): string {
   if (!input) return input;
 
+  // Pre-normalize multi-word hundreds like "pet sto", "5 sto", "pet stotina", "dvije stotine"
+  const preNormalized = input.replace(
+    /\b(dva|dvije|tri|četiri|cetiri|pet|šest|sest|sedam|osam|devet|[2-9])\s+(?:sto|stotina|stotine)\b/gi,
+    (_m, qty: string) => {
+      const qLower = qty.toLowerCase();
+      const map: Record<string, number> = {
+        dva: 2,
+        dvije: 2,
+        tri: 3,
+        četiri: 4,
+        cetiri: 4,
+        pet: 5,
+        šest: 6,
+        sest: 6,
+        sedam: 7,
+        osam: 8,
+        devet: 9,
+      };
+      const digit = map[qLower] ?? Number(qLower);
+      return String(digit * 100);
+    }
+  );
+
   // Step 1: Convert Croatian number words to standalone digit tokens
-  const tokens = input.split(/(\s+)/);
+  const tokens = preNormalized.split(/(\s+)/);
   type NumRole = 'thousand' | 'hundred' | 'ten' | 'teen' | 'unit' | 'none';
   const getWordRole = (w: string): { role: NumRole; val: number } => {
     const clean = w.toLowerCase();
@@ -203,6 +226,17 @@ export function capitalizeFirst(str: string): string {
   return trimmed[0].toLocaleUpperCase('hr-HR') + trimmed.slice(1);
 }
 
+function shortenCulinaryUnits(text: string): string {
+  return text
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:grama|gram)(?=$|[^\p{L}])/giu, '$1 g')
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:dekagrama|deka)(?=$|[^\p{L}])/giu, '$1 dag')
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:kilograma|kilogram|kila|kile)(?=$|[^\p{L}])/giu, '$1 kg')
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:mililitara|mililitra)(?=$|[^\p{L}])/giu, '$1 ml')
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:decilitara|decilitra|deci)(?=$|[^\p{L}])/giu, '$1 dl')
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:litara|litre|litra)(?=$|[^\p{L}])/giu, '$1 l')
+    .replace(/(\d+)\s*stupnjeva(?:\s+celzijusa|\s+celzija)?(?=$|[^\p{L}])/giu, '$1 °C');
+}
+
 export function formatSpokenChunkForBody(rawChunk: string): string {
   let out = rawChunk
     .replace(/\r\n/g, '\n')
@@ -218,17 +252,8 @@ export function formatSpokenChunkForBody(rawChunk: string): string {
   out = out.replace(/(?:^|\s)tocka(?=$|[\s,.!?])/gi, '. ');
   out = out.replace(/(?:^|\s)zarez(?=$|[\s,.!?])/gi, ', ');
 
-  // Convert Croatian spoken numbers & ASR-split numbers ("60 6" -> "66") to digits
-  out = convertCroatianSpokenNumbersToDigits(out);
-
   // Spoken Croatian culinary units after numbers
-  out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:grama|gram)(?=$|[^\p{L}])/giu, '$1 g');
-  out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:dekagrama|deka)(?=$|[^\p{L}])/giu, '$1 dag');
-  out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:kilograma|kilogram|kila|kile)(?=$|[^\p{L}])/giu, '$1 kg');
-  out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:mililitara|mililitra)(?=$|[^\p{L}])/giu, '$1 ml');
-  out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:decilitara|decilitra|deci)(?=$|[^\p{L}])/giu, '$1 dl');
-  out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:litara|litre|litra)(?=$|[^\p{L}])/giu, '$1 l');
-  out = out.replace(/(\d+)\s*stupnjeva(?:\s+celzijusa|\s+celzija)?(?=$|[^\p{L}])/giu, '$1 °C');
+  out = shortenCulinaryUnits(out);
 
   out = out
     .replace(/[ \t]+/g, ' ')
@@ -292,7 +317,10 @@ function splitUnpunctuatedIngredients(chunk: string): string[] {
 }
 
 function formatIngredientsList(rawIngredients: string): string[] {
-  const initialChunks = rawIngredients
+  const numericIngredients = shortenCulinaryUnits(
+    convertCroatianSpokenNumbersToDigits(rawIngredients)
+  );
+  const initialChunks = numericIngredients
     .split(/[\n,;]+/)
     .map((part) => part.replace(/^[-•*·]+\s*/, '').trim())
     .filter(Boolean);
@@ -425,6 +453,8 @@ export function structureSpokenCroatianRecipe(
     const bulletLines = formatIngredientsList(ingChunk);
     if (bulletLines.length) {
       sections.push(`Sastojci:\n${bulletLines.join('\n')}`);
+    } else if (ingMatch && !prepMatch) {
+      sections.push('Sastojci:');
     }
 
     const formattedPrep = formatPreparationText(prepChunk);
@@ -434,7 +464,7 @@ export function structureSpokenCroatianRecipe(
 
     return {
       title: finalTitle,
-      text: sections.join('\n\n').trim(),
+      text: sections.join('\n\n').trim() + (ingMatch && !bulletLines.length && !formattedPrep ? '\n' : ''),
     };
   }
 
