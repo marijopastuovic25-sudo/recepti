@@ -1,7 +1,6 @@
 import { polishCroatianRecipeText } from './ocrAndFiles';
 
 const CONNECTORS_BEFORE_QTY = new Set([
-  'i',
   'ili',
   'oko',
   'do',
@@ -24,7 +23,179 @@ const CONNECTORS_BEFORE_QTY = new Set([
 ]);
 
 const QTY_WORD_RE =
-  /^(?:\d+(?:[.,/]\d+)?|pola|prstohvat|malo|jedan|jedna|jedno|dva|dvije|tri|četiri|cetiri|pet|šest|sest|sedam|osam|devet|deset)$/i;
+  /^(?:\d+(?:[.,/]\d+)?|pola|prstohvat|malo)$/i;
+
+const HR_UNITS: Record<string, number> = {
+  nula: 0,
+  jedan: 1,
+  jedna: 1,
+  jedno: 1,
+  dva: 2,
+  dvije: 2,
+  tri: 3,
+  četiri: 4,
+  cetiri: 4,
+  pet: 5,
+  šest: 6,
+  sest: 6,
+  sedam: 7,
+  osam: 8,
+  devet: 9,
+};
+
+const HR_TEENS: Record<string, number> = {
+  deset: 10,
+  jedanaest: 11,
+  dvanaest: 12,
+  trinaest: 13,
+  četrnaest: 14,
+  cetrnaest: 14,
+  petnaest: 15,
+  šesnaest: 16,
+  sesnaest: 16,
+  sedamnaest: 17,
+  osamnaest: 18,
+  devetnaest: 19,
+};
+
+const HR_TENS: Record<string, number> = {
+  dvadeset: 20,
+  trideset: 30,
+  četrdeset: 40,
+  cetrdeset: 40,
+  pedeset: 50,
+  šezdeset: 60,
+  sezdeset: 60,
+  sedamdeset: 70,
+  osamdeset: 80,
+  devedeset: 90,
+};
+
+const HR_HUNDREDS: Record<string, number> = {
+  sto: 100,
+  stotinu: 100,
+  dvjesto: 200,
+  dvjesta: 200,
+  tristo: 300,
+  trista: 300,
+  četiristo: 400,
+  cetiristo: 400,
+  petsto: 500,
+  šeststo: 600,
+  seststo: 600,
+  sedamsto: 700,
+  osamsto: 800,
+  devetsto: 900,
+};
+
+const HR_THOUSANDS: Record<string, number> = {
+  tisuću: 1000,
+  tisucu: 1000,
+  tisuća: 1000,
+  tisuca: 1000,
+};
+
+/**
+ * Converts Croatian spoken numbers (e.g. "šezdeset šest", "šezdeset i šest")
+ * and ASR-split digits (e.g. "60 6", "100 20 5") into clean digits ("66", "125").
+ */
+export function convertCroatianSpokenNumbersToDigits(input: string): string {
+  if (!input) return input;
+
+  // Step 1: Convert Croatian number words to standalone digit tokens
+  const tokens = input.split(/(\s+)/);
+  type NumRole = 'thousand' | 'hundred' | 'ten' | 'teen' | 'unit' | 'none';
+  const getWordRole = (w: string): { role: NumRole; val: number } => {
+    const clean = w.toLowerCase();
+    if (clean in HR_THOUSANDS) return { role: 'thousand', val: HR_THOUSANDS[clean] };
+    if (clean in HR_HUNDREDS) return { role: 'hundred', val: HR_HUNDREDS[clean] };
+    if (clean in HR_TENS) return { role: 'ten', val: HR_TENS[clean] };
+    if (clean in HR_TEENS) return { role: 'teen', val: HR_TEENS[clean] };
+    if (clean in HR_UNITS) return { role: 'unit', val: HR_UNITS[clean] };
+    return { role: 'none', val: 0 };
+  };
+
+  const outTokens: string[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (/^\s+$/.test(tok)) {
+      outTokens.push(tok);
+      i++;
+      continue;
+    }
+
+    const first = getWordRole(tok);
+    if (first.role === 'none') {
+      outTokens.push(tok);
+      i++;
+      continue;
+    }
+
+    // Greedily combine descending number roles: thousand -> hundred -> ten/teen -> unit
+    let total = first.val;
+    let lastRole: NumRole = first.role;
+    let endIdx = i;
+
+    let j = i + 1;
+    while (j < tokens.length) {
+      // Must be horizontal space (not newline)
+      if (!/^[ \t]+$/.test(tokens[j])) break;
+      let nextWordIdx = j + 1;
+      if (nextWordIdx >= tokens.length) break;
+
+      // Optional "i" connector inside compound number (e.g. "šezdeset i šest", "sto i dvadeset")
+      if (
+        tokens[nextWordIdx].toLowerCase() === 'i' &&
+        nextWordIdx + 2 < tokens.length &&
+        /^[ \t]+$/.test(tokens[nextWordIdx + 1])
+      ) {
+        const afterI = getWordRole(tokens[nextWordIdx + 2]);
+        if (afterI.role !== 'none') {
+          nextWordIdx += 2;
+        } else {
+          break;
+        }
+      }
+
+      const next = getWordRole(tokens[nextWordIdx]);
+      if (next.role === 'none') break;
+
+      const canCombine =
+        (lastRole === 'thousand' && (next.role === 'hundred' || next.role === 'ten' || next.role === 'teen' || next.role === 'unit')) ||
+        (lastRole === 'hundred' && (next.role === 'ten' || next.role === 'teen' || next.role === 'unit')) ||
+        (lastRole === 'ten' && next.role === 'unit');
+
+      if (!canCombine) break;
+
+      total += next.val;
+      lastRole = next.role;
+      endIdx = nextWordIdx;
+      j = nextWordIdx + 1;
+    }
+
+    outTokens.push(String(total));
+    i = endIdx + 1;
+  }
+
+  let result = outTokens.join('');
+
+  // Step 2: Merge ASR-split digits like "60 6" -> "66", "60 i 6" -> "66", "100 20 5" -> "125"
+  result = result.replace(
+    /\b([1-9]00)[ \t]+(?:i[ \t]+)?([2-9]0)(?:[ \t]+(?:i[ \t]+)?([1-9]))?\b/gi,
+    (_m, h: string, t: string, u?: string) => String(Number(h) + Number(t) + (u ? Number(u) : 0))
+  );
+  result = result.replace(
+    /\b([1-9]00)[ \t]+(?:i[ \t]+)?(1[0-9]|[1-9])\b/gi,
+    (_m, h: string, rem: string) => String(Number(h) + Number(rem))
+  );
+  result = result.replace(
+    /\b([2-9]0)[ \t]+(?:i[ \t]+)?([1-9])\b/gi,
+    (_m, t: string, u: string) => String(Number(t) + Number(u))
+  );
+
+  return result;
+}
 
 export function capitalizeFirst(str: string): string {
   const trimmed = str.trim();
@@ -46,6 +217,9 @@ export function formatSpokenChunkForBody(rawChunk: string): string {
   out = out.replace(/(?:^|\s)točka(?=$|[\s,.!?])/gi, '. ');
   out = out.replace(/(?:^|\s)tocka(?=$|[\s,.!?])/gi, '. ');
   out = out.replace(/(?:^|\s)zarez(?=$|[\s,.!?])/gi, ', ');
+
+  // Convert Croatian spoken numbers & ASR-split numbers ("60 6" -> "66") to digits
+  out = convertCroatianSpokenNumbersToDigits(out);
 
   // Spoken Croatian culinary units after numbers
   out = out.replace(/(\d+(?:[.,]\d+)?)\s*(?:grama|gram)(?=$|[^\p{L}])/giu, '$1 g');
@@ -98,7 +272,12 @@ function splitUnpunctuatedIngredients(chunk: string): string[] {
       !QTY_WORD_RE.test(prevClean);
 
     if (shouldSplit) {
-      items.push(current.join(' ').trim());
+      if (prevClean === 'i') {
+        current.pop();
+      }
+      if (current.length) {
+        items.push(current.join(' ').trim());
+      }
       current = [word];
     } else {
       current.push(word);
@@ -129,6 +308,47 @@ function formatIngredientsList(rawIngredients: string): string[] {
     }
   }
   return lines;
+}
+
+/**
+ * Formats ingredients in an existing recipe text so each ingredient is on its own line
+ * starting with "- ", and spoken numbers (e.g. "60 6", "šezdeset šest") are converted to digits ("66").
+ */
+export function formatRecipeIngredientsWithDashes(rawText: string): string {
+  const normalized = formatSpokenChunkForBody(rawText);
+  if (!normalized) return '';
+
+  const ingredientsRe = /(?:^|\n)\s*(?:potrebni\s+)?sastojci\b[:\s]*/i;
+  const prepRe = /(?:^|\n)\s*(?:način\s+pripreme|nacin\s+pripreme|postupak(?:\s+pripreme)?|priprema)\b[:\s]*/i;
+
+  const ingMatch = ingredientsRe.exec(normalized);
+  const prepMatch = prepRe.exec(normalized);
+
+  if (ingMatch) {
+    const beforeIng = normalized.slice(0, ingMatch.index).trim();
+    const ingStart = ingMatch.index + ingMatch[0].length;
+    const ingEnd = prepMatch && prepMatch.index > ingMatch.index ? prepMatch.index : normalized.length;
+    const ingChunk = normalized.slice(ingStart, ingEnd);
+    const bulletLines = formatIngredientsList(ingChunk);
+
+    const parts: string[] = [];
+    if (beforeIng) parts.push(beforeIng);
+    if (bulletLines.length) {
+      parts.push(`Sastojci:\n${bulletLines.join('\n')}`);
+    }
+    if (prepMatch && prepMatch.index > ingMatch.index) {
+      const prepChunk = normalized.slice(prepMatch.index + prepMatch[0].length).trim();
+      if (prepChunk) {
+        parts.push(`Priprema:\n${prepChunk}`);
+      }
+    }
+    return parts.join('\n\n').trim();
+  }
+
+  // No explicit "Sastojci:" header: treat lines/items as ingredients
+  const bulletLines = formatIngredientsList(normalized);
+  if (!bulletLines.length) return normalized;
+  return `Sastojci:\n${bulletLines.join('\n')}`;
 }
 
 function formatPreparationText(rawPrep: string): string {

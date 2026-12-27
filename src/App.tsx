@@ -17,6 +17,7 @@ import {
   FolderUp,
   Image as ImageIcon,
   Link2,
+  List,
   Loader2,
   Mail,
   MessageCircle,
@@ -55,6 +56,7 @@ import {
 import type { FileProgressInfo } from './utils/ocrAndFiles';
 import {
   cleanSpokenTitle,
+  formatRecipeIngredientsWithDashes,
   formatSpokenChunkForBody,
   structureSpokenCroatianRecipe,
 } from './utils/voiceRecipe';
@@ -286,9 +288,12 @@ export default function App() {
       const formatted = formatSpokenChunkForBody(spoken);
       if (!formatted) return;
       setText((prev) => {
-        if (!prev.trim()) return formatted;
-        const sep = prev.endsWith('\n') ? '' : ' ';
-        return `${prev.trimEnd()}${sep}${formatted}`;
+        const sep = !prev.trim() ? '' : prev.endsWith('\n') ? '' : ' ';
+        const combined = prev.trim() ? `${prev.trimEnd()}${sep}${formatted}` : formatted;
+        if (/(?:^|\n|\s)(?:potrebni\s+)?sastojci\b/i.test(combined)) {
+          return formatRecipeIngredientsWithDashes(combined);
+        }
+        return combined;
       });
       setSourceType((prev) => (prev === 'manual' ? 'voice' : prev));
       return;
@@ -552,6 +557,14 @@ export default function App() {
     setText(previousDraft.text);
     setPreviousDraft(null);
     showToast('success', 'Vraćen je tvoj prethodni tekst.');
+  };
+
+  const handleFormatIngredientsWithDashes = () => {
+    if (!text.trim()) return;
+    setPreviousDraft({ title, text });
+    const formatted = formatRecipeIngredientsWithDashes(text);
+    setText(formatted);
+    showToast('success', 'Sastojci su posloženi s crticama (-) u zasebne retke.');
   };
 
   // Digital file import (.docx, .txt, .md, .html, .json, or image screenshots attach-only)
@@ -1107,6 +1120,19 @@ export default function App() {
                       {activeDictation === 'body' ? <MicOff size={13} /> : <Mic size={13} />}
                       {activeDictation === 'body' ? 'Zaustavi' : 'Diktiraj u tekst'}
                     </button>
+                    {text.trim() && (
+                      <button
+                        id="format-ingredients-btn"
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                        onClick={handleFormatIngredientsWithDashes}
+                        title="Posloži sastojke s crticom (-) na početku svakog retka i pretvori brojeve u brojke"
+                      >
+                        <List size={13} />
+                        Sastojci s crticama (-)
+                      </button>
+                    )}
                     {previousDraft && (
                       <button
                         id="undo-draft-btn"
